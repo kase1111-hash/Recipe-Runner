@@ -37,8 +37,8 @@ export function OtherDevices() {
       <div style={{ flex: '1 1 12rem', minWidth: 0, fontSize: '0.875rem', color: 'var(--text-secondary)' }}>
         <div style={{ fontWeight: 600, fontSize: '1.0625rem', color: 'var(--text-primary)', overflowWrap: 'anywhere' }}>{address}</div>
         <p style={{ marginTop: '0.375rem' }}>
-          Scan this with the phone's camera, or type the address. The phone must be on the same Wi-Fi. Each device keeps its
-          own recipes: use Share on a recipe to copy it to another one.
+          Scan this with the phone's camera, or type the address. The phone must be on the same Wi-Fi. It gets all your
+          recipes by itself.
         </p>
       </div>
     </div>

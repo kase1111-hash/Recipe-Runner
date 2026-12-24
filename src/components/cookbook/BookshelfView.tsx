@@ -13,6 +13,7 @@ import {
   deleteBookshelf,
   updateCookbook,
 } from '../../db';
+import { useLibraryVersion } from '../../hooks/useLibraryVersion';
 import type { Bookshelf, Cookbook } from '../../types';
 import { v4 as uuidv4 } from 'uuid';
 
@@ -51,9 +52,10 @@ export function BookshelfView({ onSelectCookbook, onBack }: BookshelfViewProps) 
   useEscapeToClose(() => setEditingShelf(null), editingShelf !== null);
   useEscapeToClose(() => setShowNewShelfForm(false), showNewShelfForm && editingShelf === null);
 
+  const libraryVersion = useLibraryVersion();
   useEffect(() => {
     loadData();
-  }, []);
+  }, [libraryVersion]);
 
   async function loadData() {
     try {

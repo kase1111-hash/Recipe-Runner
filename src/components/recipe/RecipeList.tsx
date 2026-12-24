@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { Card, Button, DifficultyBadge, FavoriteButton } from '../common';
 import { useShortcut } from '../../contexts';
 import { getRecipesByCookbook, getRecipeCountsByCourseType } from '../../db';
+import { useLibraryVersion } from '../../hooks/useLibraryVersion';
 import type { Cookbook, Recipe, CourseType } from '../../types';
 import { CourseTypeLabels } from '../../types';
 
@@ -46,9 +47,10 @@ export function RecipeList({ cookbook, onSelectRecipe, onAddRecipe, onBack }: Re
     }
   }, [cookbook.id]);
 
+  const libraryVersion = useLibraryVersion();
   useEffect(() => {
     loadRecipes();
-  }, [loadRecipes]);
+  }, [loadRecipes, libraryVersion]);
 
   // Reset display count when filters change
   useEffect(() => {

@@ -7,6 +7,7 @@ import { useTheme, useEscapeToClose, type ThemeMode } from '../../contexts';
 import { getPreferences, savePreferences } from '../../db';
 import { validateOllamaEndpoint } from '../../services/utils';
 import { ProbeSettings } from '../probes';
+import { LibrarySync } from './LibrarySync';
 import { OtherDevices } from './OtherDevices';
 import type { ChefOllamaConfig, UserPreferences } from '../../types';
 
@@ -226,6 +227,13 @@ export function GeneralSettings({ onClose }: GeneralSettingsProps) {
             <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
               <SettingSection title="Use on your phone or tablet" description="Open Recipe Runner on any device at home">
                 <OtherDevices />
+              </SettingSection>
+
+              <SettingSection
+                title="One library on every device"
+                description="Recipes, cook history, bookshelves and the shopping list. Settings stay on each device."
+              >
+                <LibrarySync />
               </SettingSection>
 
               {/* Theme */}

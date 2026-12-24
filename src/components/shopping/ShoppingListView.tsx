@@ -12,6 +12,7 @@ import {
   formatShoppingListText,
   type ConsolidatedItem,
 } from '../../services/shoppingList';
+import { useLibraryVersion } from '../../hooks/useLibraryVersion';
 import { copyToClipboard } from '../../services/export';
 import type { ShoppingListItem } from '../../types';
 
@@ -41,9 +42,10 @@ export function ShoppingListView({ onBack }: ShoppingListViewProps) {
     }
   }, []);
 
+  const libraryVersion = useLibraryVersion();
   useEffect(() => {
     refresh();
-  }, [refresh]);
+  }, [refresh, libraryVersion]);
 
   useEffect(() => () => clearTimeout(copyTimer.current), []);
 

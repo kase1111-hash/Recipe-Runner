@@ -37,8 +37,8 @@ async function openKitchen(options) {
   return { kitchen, base };
 }
 
-/** Read server-sent events until `count` have arrived */
-async function readEvents(url, count) {
+/** Read server-sent events until `count` of these types have arrived */
+async function readEvents(url, count, types = ['snapshot', 'update']) {
   const controller = new AbortController();
   const response = await fetch(url, { signal: controller.signal });
   const events = [];
@@ -49,13 +49,34 @@ async function readEvents(url, count) {
     text = parts.pop();
     for (const part of parts) {
       const type = /^event: (.*)$/m.exec(part)?.[1];
-      if (type) events.push({ type, data: JSON.parse(/^data: (.*)$/m.exec(part)[1]) });
+      if (types.includes(type)) events.push({ type, data: JSON.parse(/^data: (.*)$/m.exec(part)[1]) });
     }
     if (events.length >= count) break;
   }
   controller.abort();
   return events;
 }
+
+describe('library API', () => {
+  const post = (base, body, headers = {}) =>
+    fetch(`${base}/api/library`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body) });
+
+  it('tells every open page when the library changes', async () => {
+    const { base } = await openKitchen();
+    const { epoch } = await (await post(base, { epoch: null, since: 0, changes: [] })).json();
+    const reading = readEvents(`${base}/api/probes/stream`, 2, ['library']);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const change = { key: 'recipes/a', baseRev: 0, data: { id: 'a', name: 'Soup' } };
+    expect(await (await post(base, { epoch, since: 0, changes: [change] })).json()).toMatchObject({ rev: 1 });
+    expect((await reading).map(({ data }) => data)).toEqual([{ epoch, rev: 0 }, { epoch, rev: 1 }]);
+  });
+
+  it('refuses other websites and nonsense', async () => {
+    const { base } = await openKitchen();
+    expect((await post(base, {}, { Origin: 'https://example.com' })).status).toBe(403);
+    expect((await post(base, {})).status).toBe(400);
+  });
+});
 
 describe('probe API', () => {
   it('streams a full snapshot, then live updates without history', async () => {
@@ -222,11 +243,12 @@ describe('Bluetooth scanner supervision', () => {
 
 describe('settings', () => {
   it('chooses real, demo or no probes', () => {
-    expect(kitchenOptions([], {})).toEqual({ mode: 'bluetooth' });
-    expect(kitchenOptions(['--demo'], {})).toEqual({ mode: 'demo', demoCount: 2 });
-    expect(kitchenOptions(['--demo', '--demo=4'], {})).toEqual({ mode: 'demo', demoCount: 4 });
-    expect(kitchenOptions([], { RECIPE_RUNNER_PROBES: 'demo=3' })).toEqual({ mode: 'demo', demoCount: 3 });
-    expect(kitchenOptions(['--no-probes'], {})).toEqual({ mode: 'off' });
+    expect(kitchenOptions([], {})).toMatchObject({ mode: 'bluetooth' });
+    expect(kitchenOptions(['--demo'], {})).toMatchObject({ mode: 'demo', demoCount: 2 });
+    expect(kitchenOptions(['--demo', '--demo=4'], {})).toMatchObject({ mode: 'demo', demoCount: 4 });
+    expect(kitchenOptions([], { RECIPE_RUNNER_PROBES: 'demo=3' })).toMatchObject({ mode: 'demo', demoCount: 3 });
+    expect(kitchenOptions(['--no-probes'], {})).toMatchObject({ mode: 'off', dataDir: expect.stringMatching(/data$/) });
+    expect(kitchenOptions([], { RECIPE_RUNNER_DATA: '/tmp/trial' }).dataDir).toBe('/tmp/trial');
   });
 
   it('offers the Wi-Fi address before virtual adapters', () => {

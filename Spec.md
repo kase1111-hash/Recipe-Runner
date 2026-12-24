@@ -112,11 +112,20 @@ COOK_HISTORY
 
 | Data Type | Storage | Sync |
 |-----------|---------|------|
-| Cookbooks | IndexedDB | Optional cloud |
-| Recipes | IndexedDB | Optional cloud |
-| User preferences | localStorage | Optional cloud |
-| Cook history | IndexedDB | Optional cloud |
-| Cached images | Cache API | Local only |
+| Cookbooks, bookshelves | IndexedDB | Kitchen server |
+| Recipes | IndexedDB | Kitchen server |
+| Cook history | IndexedDB | Kitchen server |
+| Shopping list | IndexedDB | Kitchen server |
+| Cook in progress | IndexedDB, localStorage | Local only |
+| User preferences | localStorage | Local only |
+| Cached images | IndexedDB | Local only |
+
+Every device keeps a full copy and works without the server. The kitchen server holds the shared copy (`data/library.json`) and announces changes over the live connection the probes use. Nothing leaves the home network.
+
+- **What to send:** each device remembers every record as last exchanged (`syncBase`). Whatever differs from that was changed on it.
+- **No overwriting:** the server refuses a change based on an old version and returns the current record. The device merges the two and tries again.
+- **Merging** is field by field: a field changed on one device is kept, the later edit wins if both changed it, and cooks from both are kept. An edited recipe survives a deletion elsewhere; a shopping item doesn't.
+- **After every server start** the devices compare everything once. That repairs what a lost file, a restored backup or a new computer left behind.
 
 #### 1.3 Cookbook Operations
 

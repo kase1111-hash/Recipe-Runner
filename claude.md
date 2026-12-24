@@ -7,7 +7,7 @@ A sequential process executor that treats recipes as "programs for humans." The 
 - **Frontend**: React 19 + TypeScript 5.9 (strict mode)
 - **Build**: Vite 7.2
 - **Database**: IndexedDB via Dexie.js (local persistence)
-- **Kitchen server**: plain Node (`server/`), serves the app on the home network and streams ChefIQ probe readings
+- **Kitchen server**: plain Node (`server/`), serves the app on the home network, keeps the shared library and streams ChefIQ probe readings
 - **Testing**: Vitest + React Testing Library
 - **Optional AI**: Ollama (local LLM), Stable Diffusion (visual generation)
 
@@ -60,15 +60,17 @@ src/
 │   └── utils/                 # parseAmount, sanitize
 ├── db/index.ts                # Dexie.js database + CRUD
 ├── hooks/useRouter.ts         # URL sync (deep links, back button)
+├── hooks/useLibraryVersion.ts # Reload a screen's data when the library changes, here or elsewhere
 ├── contexts/                  # ThemeContext, KeyboardShortcuts, ProbeContext (live feed), CookWatchContext (alarms)
 └── types/index.ts             # All TypeScript interfaces
 
 server/
 ├── index.mjs                  # npm start: static files + API on the home network
 ├── vitePlugin.mjs             # The same API inside the dev server
-├── kitchen.mjs                # API: /api/probes(/stream), /api/recipe-page, /api/ollama, /api/health
+├── kitchen.mjs                # API: /api/probes(/stream), /api/library, /api/recipe-page, /api/ollama, /api/health
 ├── chefiq.mjs                 # Decoder for the probes' Bluetooth broadcasts
 ├── probeStore.mjs             # Readings, history and probe numbers
+├── libraryStore.mjs           # The library shared by all devices (data/library.json)
 ├── bluetooth.mjs              # Runs bluetoothWorker.mjs in its own process and restarts it
 └── demoProbes.mjs             # Simulated probes
 ```
@@ -155,6 +157,7 @@ Key test files:
 |---------|---------|
 | `recipeParser` | Parse recipes from PDF/URL/text using AI |
 | `recipeSchema` | Read recipes from web pages without AI |
+| `librarySync` | Keep the library the same on every device; `libraryMerge` settles double edits |
 | `probePlanner` | Assign up to 4 probes to a recipe's foods and steps |
 | `probeAnalysis` | Turn probe readings into phase, time left and warnings |
 | `chefOllama` | Local LLM for cooking questions |

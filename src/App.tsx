@@ -13,9 +13,11 @@ import { ProbeAlarmDialog } from './components/probes';
 import { RecipeImport } from './components/import/RecipeImport';
 import { RecipeEditor } from './components/import/RecipeEditor';
 import { SharedRecipeImport } from './components/share/SharedRecipeImport';
+import { useLibraryVersion } from './hooks/useLibraryVersion';
 import { useRouter } from './hooks/useRouter';
 import { initializeDatabase, getRecipe, getCookbook, getActiveCookingSession, deleteCookingSession } from './db';
 import { seedSampleData } from './data/sampleCookbook';
+import { firstSync, startLibrarySync } from './services/librarySync';
 import { clearTimers, hasActiveTimers } from './services/storage';
 import type { Cookbook, Recipe, Ingredient, CookingSession } from './types';
 import type { ParsedRecipe } from './services/recipeParser';
@@ -81,7 +83,7 @@ type AppAction =
   | { type: 'BACK_TO_LIBRARY' }
   | { type: 'BACK_TO_COOKBOOK' }
   | { type: 'UPDATE_RECIPE'; recipe: Recipe }
-  | { type: 'SET_NOTES'; notes: string }
+  | { type: 'RECIPE_CHANGED'; recipe: Recipe }
   | { type: 'SET_RESUME_SESSION'; session: CookingSession | null }
   | { type: 'SET_COOKING_STEP'; stepIndex: number }
   | { type: 'OPEN_SHARED'; payload: string }
@@ -90,6 +92,10 @@ type AppAction =
 // ============================================
 // Initial State
 // ============================================
+
+// A phone opened for the first time waits this long for the library from the
+// computer before it starts with the samples
+const FIRST_SYNC_MS = 4_000;
 
 const initialState: AppState = {
   initialized: false,
@@ -220,12 +226,19 @@ function appReducer(state: AppState, action: AppAction): AppState {
     case 'UPDATE_RECIPE':
       return { ...state, selectedRecipe: action.recipe, baseRecipe: null };
 
-    case 'SET_NOTES':
+    case 'RECIPE_CHANGED': {
+      // Only what can't disturb a cook in progress or a scaled recipe. The
+      // completion screen counts the cook it just saved by itself.
+      if (state.selectedRecipe?.id !== action.recipe.id || state.view === 'complete') return state;
+      const news = ({ notes, favorite, cook_history }: Recipe) => ({ notes, favorite, cook_history });
+      const changes = news(action.recipe);
+      if (JSON.stringify(changes) === JSON.stringify(news(state.selectedRecipe))) return state;
       return {
         ...state,
-        selectedRecipe: state.selectedRecipe && { ...state.selectedRecipe, notes: action.notes },
-        baseRecipe: state.baseRecipe && { ...state.baseRecipe, notes: action.notes },
+        selectedRecipe: { ...state.selectedRecipe, ...changes },
+        baseRecipe: state.baseRecipe && { ...state.baseRecipe, ...changes },
       };
+    }
 
     case 'SET_RESUME_SESSION':
       return { ...state, resumeSession: action.session };
@@ -287,15 +300,19 @@ function App() {
 
   // Initialize database, seed sample data, and check for interrupted sessions
   useEffect(() => {
+    let stopSync: (() => void) | undefined;
+    let cancelled = false;
     async function init() {
       try {
         await initializeDatabase();
+        await firstSync(FIRST_SYNC_MS);
         await seedSampleData();
       } catch (error) {
         // A failed seed (quota, private-mode restrictions) must not strand
         // the app on the loading screen — continue with whatever loaded
         console.error('Initialization error:', error);
       }
+      if (!cancelled) stopSync = startLibrarySync();
       dispatch({ type: 'INITIALIZE' });
       // Check for interrupted cooking sessions
       try {
@@ -308,7 +325,21 @@ function App() {
       }
     }
     init();
+    return () => {
+      cancelled = true;
+      stopSync?.();
+    };
   }, []);
+
+  // Show changes to the open recipe, whether made here or on another device
+  const libraryVersion = useLibraryVersion();
+  const openRecipeId = state.selectedRecipe?.id;
+  useEffect(() => {
+    if (libraryVersion === 0 || !openRecipeId) return;
+    getRecipe(openRecipeId)
+      .then((recipe) => recipe && dispatch({ type: 'RECIPE_CHANGED', recipe }))
+      .catch(() => {});
+  }, [libraryVersion, openRecipeId]);
 
   // Track online/offline status
   const [isOffline, setIsOffline] = useState(!navigator.onLine);
@@ -844,7 +875,6 @@ function App() {
                 currentStepIndex={state.chefStepIndex}
                 checkedIngredients={state.checkedIngredients}
                 initialMessage={state.chefInitialMessage}
-                onNotesChange={(notes) => dispatch({ type: 'SET_NOTES', notes })}
                 onClose={handleCloseChef}
               />
             </ErrorBoundary>

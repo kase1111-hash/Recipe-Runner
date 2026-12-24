@@ -3,16 +3,21 @@
 //
 //   GET    /api/health              is this Recipe Runner, and how to reach it
 //   GET    /api/probes              current probe readings
-//   GET    /api/probes/stream       live readings (server-sent events)
+//   GET    /api/probes/stream       live readings, and word of library changes
+//                                   (server-sent events)
 //   PUT    /api/probes/:id          { slot: 1-4 | null }
 //   DELETE /api/probes/:id          forget a probe
 //   POST   /api/probes/rescan       restart the Bluetooth scan
+//   POST   /api/library             exchange library changes (libraryStore.mjs)
 //   GET    /api/recipe-page?url=    download a recipe page
 //   *      /api/ollama/(chat|tags)  Ollama on this computer, for phones/tablets
 
 import http from 'node:http';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { startBluetooth } from './bluetooth.mjs';
 import { startDemoProbes } from './demoProbes.mjs';
+import { LibraryStore } from './libraryStore.mjs';
 import { homeUrls, isHomeHost } from './network.mjs';
 import { MAX_PROBES, ProbeStore } from './probeStore.mjs';
 import { fetchRecipePage, RecipePageError } from './recipePage.mjs';
@@ -20,6 +25,7 @@ import { fetchRecipePage, RecipePageError } from './recipePage.mjs';
 const UPDATE_INTERVAL_MS = 1_000;
 const HEARTBEAT_MS = 20_000;
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
+const MAX_LIBRARY_BYTES = 64 * 1024 * 1024; // One cookbook cover photo can be megabytes
 
 const OLLAMA_ROUTES = { '/api/ollama/chat': 'POST', '/api/ollama/tags': 'GET' };
 
@@ -38,12 +44,12 @@ function sendJson(res, status, body) {
   res.end(JSON.stringify(body));
 }
 
-async function readJson(req) {
+async function readJson(req, maxBytes = MAX_BODY_BYTES) {
   const chunks = [];
   let size = 0;
   for await (const chunk of req) {
     size += chunk.length;
-    if (size > MAX_BODY_BYTES) throw new RecipePageError('Request too large', 413);
+    if (size > maxBytes) throw new RecipePageError('Request too large', 413);
     chunks.push(chunk);
   }
   try {
@@ -66,11 +72,13 @@ function isFromThisApp(req) {
 }
 
 /**
- * @param {{ mode?: 'bluetooth'|'demo'|'off', demoCount?: number, file?: string|null, port?: number }} options
+ * @param {{ mode?: 'bluetooth'|'demo'|'off', demoCount?: number, dataDir?: string|null, port?: number }} options
+ *   dataDir: where the library and probe numbers are kept; null keeps them in memory
  */
-export function createKitchen({ mode = 'bluetooth', demoCount = 2, file = null, port = 5173 } = {}) {
+export function createKitchen({ mode = 'bluetooth', demoCount = 2, dataDir = null, port = 5173 } = {}) {
   // Demo probes must not leave made-up entries among the remembered real ones
-  const store = new ProbeStore({ file: mode === 'bluetooth' ? file : null });
+  const store = new ProbeStore({ file: dataDir && mode === 'bluetooth' ? join(dataDir, 'probes.json') : null });
+  const library = new LibraryStore({ file: dataDir && join(dataDir, 'library.json') });
   const streams = new Set();
   let scanner = null;
   let status = { status: 'off', message: null };
@@ -89,6 +97,10 @@ export function createKitchen({ mode = 'bluetooth', demoCount = 2, file = null, 
     }, UPDATE_INTERVAL_MS);
   }
   store.onChange(broadcast);
+  library.onChange(() => {
+    const message = event('library', library.version());
+    for (const res of streams) res.write(message);
+  });
 
   function onStatus(value, message) {
     status = { status: value, message };
@@ -109,7 +121,7 @@ export function createKitchen({ mode = 'bluetooth', demoCount = 2, file = null, 
       Connection: 'keep-alive',
       'X-Accel-Buffering': 'no',
     });
-    res.write(`retry: 3000\n\n${event('snapshot', view({ history: true }))}`);
+    res.write(`retry: 3000\n\n${event('snapshot', view({ history: true }))}${event('library', library.version())}`);
     streams.add(res);
     res.on('close', () => streams.delete(res));
   }
@@ -154,6 +166,9 @@ export function createKitchen({ mode = 'bluetooth', demoCount = 2, file = null, 
       return sendJson(res, store.setSlot(id, slot ?? null) ? 200 : 400, view());
     }
 
+    if (method === 'POST' && pathname === '/api/library') {
+      return sendJson(res, 200, library.sync(await readJson(req, MAX_LIBRARY_BYTES)));
+    }
     if (method === 'GET' && pathname === '/api/recipe-page') {
       return sendJson(res, 200, await fetchRecipePage(searchParams.get('url') ?? ''));
     }
@@ -175,7 +190,7 @@ export function createKitchen({ mode = 'bluetooth', demoCount = 2, file = null, 
       try {
         await route(req, res, url);
       } catch (error) {
-        if (!(error instanceof RecipePageError)) console.error(`${req.method} ${url.pathname}:`, error);
+        if (!error.status) console.error(`${req.method} ${url.pathname}:`, error);
         if (!res.headersSent) sendJson(res, error.status ?? 500, { error: error.status ? error.message : 'Something went wrong.' });
       }
       return true;
@@ -191,11 +206,12 @@ export function createKitchen({ mode = 'bluetooth', demoCount = 2, file = null, 
 
 /** Options from the command line and environment, shared by every entry point */
 export function kitchenOptions(argv = process.argv.slice(2), env = process.env) {
+  const dataDir = env.RECIPE_RUNNER_DATA || fileURLToPath(new URL('../data', import.meta.url));
   const demo = argv.findLast((arg) => /^--demo(=\d+)?$/.test(arg));
   const demoSetting = env.RECIPE_RUNNER_PROBES ?? '';
   if (demo || demoSetting.startsWith('demo')) {
     const count = Number(/\d+/.exec(demo ?? demoSetting)?.[0] ?? 2);
-    return { mode: 'demo', demoCount: Math.max(1, count) };
+    return { mode: 'demo', demoCount: Math.max(1, count), dataDir };
   }
-  return { mode: argv.includes('--no-probes') || demoSetting === 'off' ? 'off' : 'bluetooth' };
+  return { mode: argv.includes('--no-probes') || demoSetting === 'off' ? 'off' : 'bluetooth', dataDir };
 }

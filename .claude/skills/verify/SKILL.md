@@ -11,11 +11,13 @@ React 19 + Vite SPA, IndexedDB (Dexie) persistence, plus a small Node server (`s
 
 ```bash
 npm install
-RECIPE_RUNNER_PROBES=demo npm run dev &   # Vite dev server on :5173 with 2 simulated probes, ready in ~2s
+RECIPE_RUNNER_DATA=<scratch folder> RECIPE_RUNNER_PROBES=demo npm run dev &   # Vite dev server on :5173 with 2 simulated probes, ready in ~2s
 ```
 
-Without the variable it looks for real probes over Bluetooth; `demo=4` gives four, `off` none.
-Check the server people actually run too: `npm run build && node server/index.mjs --demo`.
+**Always set `RECIPE_RUNNER_DATA`** to a scratch folder: otherwise test recipes end up in the user's real library (`data/library.json`) and on all their devices.
+
+Without `RECIPE_RUNNER_PROBES` it looks for real probes over Bluetooth; `demo=4` gives four, `off` none.
+Check the server people actually run too: `npm run build && RECIPE_RUNNER_DATA=<scratch folder> node server/index.mjs --demo`.
 
 `npm run build` runs eslint + tsc + vite build in one script — a lint error fails the build.
 
@@ -39,6 +41,7 @@ const browser = await chromium.launch({
 - **Timers**: a started timer keeps running as a compact "Step N · Title" row after moving to another step and still rings. Use `page.clock.install()` + `page.clock.runFor(ms)` to fast-forward; the countdown is deadline-based, so the fake clock drives it. The alarm is `/timer-alert.wav` (must be served as `audio/wav`).
 - **Probes**: "Probe plan" on the recipe page → "Get your probes ready" in prep → step 6 of the roast chicken asks for each probe ("Probe 1 is in") → live cards, then an `alertdialog` rings per probe → results on the completion screen. The simulated cook restarts at the first "is in" tap and takes about 6 minutes.
 - **Leaving mid-cook**: Exit with a probe in → a "Cooking now" bar shows on every screen, survives a reload there, and alarms and timers still ring. "Start Cooking" and "Stop cooking" ask first (`window.confirm`, so handle Playwright's `dialog` event).
+- **Syncing**: use separate browser contexts as devices. A change on one shows on the others' open screens within a second. Stop the server, change something, start it again: the devices catch up by themselves (Settings → General shows the status).
 - **Screen sizes**: check 320, 390, 820 and 1440 px wide, with `hasTouch`/`isMobile` for the first three. Nothing may be wider than the screen.
 - **Reload mid-cook**: `/cooking` comes back at the same step with timers and probes. Opened cold without a session it goes to the recipe page.
 - **Resume**: Exit (or browser Back) from cooking and re-entering through groceries → prep resumes at the same step with grocery checks kept.
@@ -50,7 +53,7 @@ const browser = await chromium.launch({
 
 ## Gotchas
 
-- IndexedDB persists per browser context; use a fresh Playwright context for clean-slate runs.
+- IndexedDB persists per browser context, and a fresh one fills itself from the server. For a clean slate use a fresh context and an empty `RECIPE_RUNNER_DATA` folder.
 - Escape: closes the shortcut help / topmost dialog first, only blurs a focused text field, and is inert mid-cook and in the editor.
 - Chef Ollama isn't running in the sandbox: expect `ERR_CONNECTION_REFUSED` console errors when Chef opens; its offline substitution fallback should still answer.
 - Worktrees under `.claude/worktrees/` are picked up by `eslint .` (and so `npm run build`) — lint `src` while they exist.

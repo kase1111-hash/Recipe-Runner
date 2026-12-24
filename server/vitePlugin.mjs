@@ -1,6 +1,5 @@
 // Gives `npm run dev` the same API as the real server (see kitchen.mjs)
 
-import { fileURLToPath } from 'node:url';
 import { createKitchen, kitchenOptions } from './kitchen.mjs';
 
 export function kitchenServer() {
@@ -15,7 +14,6 @@ export function kitchenServer() {
         kitchen = createKitchen({
           ...kitchenOptions([]),
           port: server.httpServer.address().port,
-          file: fileURLToPath(new URL('../data/probes.json', import.meta.url)),
         });
       });
       server.httpServer?.on('close', () => kitchen?.close());

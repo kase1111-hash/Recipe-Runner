@@ -4,8 +4,10 @@
 //
 //   npm start              real probes over Bluetooth
 //   npm run demo           simulated probes (npm run demo -- --demo=4 for four)
-//   PORT=8080 npm start    another port. Recipes are stored by each browser per
-//                          address, so a new port starts with an empty library.
+//   PORT=8080 npm start    another port
+//
+// The library shared by all devices is in data/library.json. RECIPE_RUNNER_DATA
+// names another folder, for tests that must not touch it.
 
 import { createReadStream, existsSync, statSync } from 'node:fs';
 import http from 'node:http';
@@ -77,7 +79,7 @@ if (!existsSync(join(DIST, 'index.html'))) {
 }
 
 const options = kitchenOptions();
-const kitchen = createKitchen({ ...options, port: PORT, file: join(ROOT, 'data', 'probes.json') });
+const kitchen = createKitchen({ ...options, port: PORT });
 
 const server = http.createServer(async (req, res) => {
   try {

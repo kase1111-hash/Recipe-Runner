@@ -42,9 +42,11 @@ Keep the window open while you cook.
 
 The device must be on the same Wi-Fi. Scan the QR code shown in the window, or the one in the app under **Settings → General**. To keep it handy, add it to the home screen from the browser's share or menu button.
 
-- **Recipes are stored per device.** Use **Share** on a recipe to copy it to another one.
+- **One library on every device.** Recipes, cook history, bookshelves and the shopping list are shared, and changes appear on the other devices within seconds. Settings stay on each device.
+- **The computer has to be on to open the app.** A page that is already open keeps working without it, and catches up once it is back.
+- **Everyone on your Wi-Fi who opens the address can see and change the library.**
+- **Backup and moving:** the shared library is in the `data` folder on the computer. Copy that folder to a new computer to bring everything along.
 - **Alarms need the app open with the screen on.** Phones silence web pages in the background. While something is cooking, the screen stays on after your first tap. Any screen of the app will do: alarms ring on all of them, and a bar at the top takes you back to cooking.
-- **Always use the same address.** Browsers store recipes by address, so a different one opens an empty library.
 
 ### ChefIQ probes
 
@@ -264,7 +266,7 @@ Each step includes a `visual_prompt` field — a detailed description of what su
 - IndexedDB for larger cookbook libraries
 - AI image generation API integration
 - Service worker for offline support
-- Optional cloud sync for cross-device access
+- Optional cloud sync for use away from home
 
 ### Data Flow
 ```

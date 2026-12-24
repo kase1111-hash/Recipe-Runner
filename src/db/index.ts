@@ -86,6 +86,23 @@ import type {
   ShoppingListItem,
 } from '../types';
 
+/** The tables shared by all devices at home (services/librarySync.ts) */
+export const LIBRARY_TABLES = ['cookbooks', 'recipes', 'bookshelves', 'shoppingList'] as const;
+export type LibraryTable = (typeof LIBRARY_TABLES)[number];
+
+/** A record as this device last exchanged it with the kitchen server */
+export interface SyncBase {
+  key: string;   // "recipes/<id>"
+  rev: number;   // The server's version of it
+  json: string;  // Its content then; "null" if it was deleted
+}
+
+export interface SyncState {
+  key: 'library';
+  epoch: string;
+  rev: number;
+}
+
 // ============================================
 // Database Schema
 // ============================================
@@ -98,6 +115,8 @@ export class RecipeRunnerDB extends Dexie {
   imageCache!: Table<{ id: string; recipe_id: string; step_index: number; image_data: string | Blob; version: number; created_at: string }>;
   bookshelves!: Table<Bookshelf>;
   shoppingList!: Table<ShoppingListItem>;
+  syncBase!: Table<SyncBase, string>;
+  syncState!: Table<SyncState, string>;
 
   constructor() {
     super('RecipeRunnerDB');
@@ -130,10 +149,26 @@ export class RecipeRunnerDB extends Dexie {
       bookshelves: 'id, name, sort_order, created_at, modified_at',
       shoppingList: 'id, recipe_id, added_at',
     });
+
+    // Version 4: What was last exchanged with the kitchen server, for syncing
+    this.version(4).stores({
+      syncBase: 'key',
+      syncState: 'key',
+    });
   }
 }
 
 export const db = new RecipeRunnerDB();
+
+/** Call `listener` after every change to the library, from any tab or from syncing */
+export function onLibraryChange(listener: () => void): () => void {
+  const tables = LIBRARY_TABLES.map((table) => `idb://${db.name}/${table}/`);
+  const handle = (parts: object) => {
+    if (Object.keys(parts).some((part) => tables.some((table) => part.startsWith(table)))) listener();
+  };
+  Dexie.on('storagemutated', handle);
+  return () => Dexie.on.storagemutated.unsubscribe(handle);
+}
 
 // ============================================
 // Cookbook Operations
@@ -380,14 +415,17 @@ export async function addCookHistoryEntry(
   recipeId: string,
   entry: CookHistory
 ): Promise<void> {
-  const recipe = await db.recipes.get(recipeId);
-  if (recipe) {
-    const updatedHistory = [...recipe.cook_history, entry];
-    await db.recipes.update(recipeId, {
-      cook_history: updatedHistory,
-      modified_at: new Date().toISOString(),
-    });
-  }
+  // In one transaction, so a cook synced from another device can't get lost in between
+  await db.transaction('rw', db.recipes, async () => {
+    const recipe = await db.recipes.get(recipeId);
+    if (recipe) {
+      const updatedHistory = [...recipe.cook_history, entry];
+      await db.recipes.update(recipeId, {
+        cook_history: updatedHistory,
+        modified_at: new Date().toISOString(),
+      });
+    }
+  });
 }
 
 // ============================================

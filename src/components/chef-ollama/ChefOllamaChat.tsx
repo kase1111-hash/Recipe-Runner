@@ -17,7 +17,6 @@ interface ChefOllamaChatProps {
   currentStepIndex: number;
   checkedIngredients: string[];
   initialMessage?: string;
-  onNotesChange: (notes: string) => void;
   onClose: () => void;
 }
 
@@ -38,7 +37,6 @@ export function ChefOllamaChat({
   currentStepIndex,
   checkedIngredients,
   initialMessage,
-  onNotesChange,
   onClose,
 }: ChefOllamaChatProps) {
   const [messages, setMessages] = useState<Message[]>([]);
@@ -146,19 +144,21 @@ export function ChefOllamaChat({
   }
 
   async function handleActionClick(message: Message, actionType: string) {
+    const answered = { ...message, actions: undefined };
     // Each piece of advice is kept once
-    setMessages((prev) => prev.map((m) => (m === message ? { ...m, actions: undefined } : m)));
+    setMessages((prev) => prev.map((m) => (m === message ? answered : m)));
     let reply = 'Got it! Using this substitution just for this cook.';
     try {
       if (actionType === 'update_recipe') {
-        onNotesChange(await addAdviceToNotes(recipe.id, message.content));
+        await addAdviceToNotes(recipe.id, message.content);
         reply = "Added to this recipe's notes. You'll find them on the recipe page.";
       } else if (actionType === 'save_as_variant') {
         const name = await saveAsNewVersion(recipe.id, message.content);
         reply = `Saved as "${name}" in the same cookbook, with this advice in its notes.`;
       }
     } catch {
-      reply = "Sorry, that couldn't be saved. Copy the advice into the recipe's notes in the editor instead.";
+      setMessages((prev) => prev.map((m) => (m === answered ? message : m)));
+      reply = "Sorry, that couldn't be saved. Please try again.";
     }
     setMessages((prev) => [...prev, { role: 'assistant', content: reply }]);
   }

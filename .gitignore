@@ -12,7 +12,7 @@ dist
 dist-ssr
 *.local
 
-# Probe numbers remembered by the kitchen server
+# The shared library and probe numbers, kept by the kitchen server
 /data
 
 # Editor directories and files

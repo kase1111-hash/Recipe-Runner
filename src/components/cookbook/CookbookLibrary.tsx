@@ -5,6 +5,7 @@ import { GlobalSearch } from '../search/GlobalSearch';
 import { NewCookbookModal } from './NewCookbookModal';
 import { ThemeToggle } from '../../contexts';
 import { getAllCookbooks, getShoppingListCount } from '../../db';
+import { useLibraryVersion } from '../../hooks/useLibraryVersion';
 import type { Cookbook, Recipe } from '../../types';
 
 interface CookbookLibraryProps {
@@ -35,12 +36,13 @@ export function CookbookLibrary({
   const [showNewCookbook, setShowNewCookbook] = useState(false);
   const [shoppingCount, setShoppingCount] = useState(0);
 
+  const libraryVersion = useLibraryVersion();
   useEffect(() => {
     loadCookbooks();
     getShoppingListCount()
       .then(setShoppingCount)
       .catch(() => {});
-  }, []);
+  }, [libraryVersion]);
 
   async function loadCookbooks() {
     try {
