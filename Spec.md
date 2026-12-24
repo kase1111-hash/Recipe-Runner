@@ -586,6 +586,20 @@ Where that doesn't reach, the server can read them through the Smart Hub instead
 
 ---
 
+### 9. Kitchen Scale
+
+There is no support for a real scale yet, only a pretend one to find out whether a scale helps or gets in the way. The kitchen server holds one weight (`scale.mjs`) and streams it to every device; a real scale would call `update(grams)`.
+
+#### 9.1 What is asked for
+
+`ingredientWeights.ts` converts cups and spoons to grams with standard values, and leaves out what a kitchen scale is no help with: under 15 g, over 5 kg, counted items, ranges. Only ingredients that would spoil the dish are asked for: flour, sugar and cocoa in baking, and the liquid in yeast dough. This is judged by their share of the recipe, so scaling doesn't change it. Any other weight can be checked by tapping it.
+
+#### 9.2 Following along without taps
+
+`weighing.ts` is a pure reducer over the readings. A weight that lands at once on an empty scale is a bowl, a slowly rising one is food. An ingredient is ticked when its weight has been steady within 2% for 1.2 seconds, or within 5% for 5 seconds, and the next one counts from there. Taking the bowl off keeps what was poured: the same bowl coming back goes on where it was, an emptied or new one adds to it. Too much is never ticked by itself. It is recorded only if the cook moves on, and then warned about before cooking starts.
+
+---
+
 ## User Interface Specifications
 
 ### Navigation Flow

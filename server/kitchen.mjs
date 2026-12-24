@@ -3,11 +3,13 @@
 //
 //   GET    /api/health              is this Recipe Runner, and how to reach it
 //   GET    /api/probes              current probe readings
-//   GET    /api/probes/stream       live readings, and word of library changes
-//                                   (server-sent events)
+//   GET    /api/probes/stream       live readings of the probes and the scale, and
+//                                   word of library changes (server-sent events)
 //   PUT    /api/probes/:id          { slot: 1-4 | null }
 //   DELETE /api/probes/:id          forget a probe
 //   POST   /api/probes/rescan       restart the Bluetooth scan and the hub connection
+//   PUT    /api/scale               { on } switch the pretend scale on or off
+//   POST   /api/scale/pretend       { bowl } or { add } do something to it (scale.mjs)
 //   POST   /api/library             exchange library changes (libraryStore.mjs)
 //   GET    /api/recipe-page?url=    download a recipe page
 //   *      /api/ollama/(chat|tags)  Ollama on this computer, for phones/tablets
@@ -23,8 +25,11 @@ import { LibraryStore } from './libraryStore.mjs';
 import { homeUrls, isHomeHost } from './network.mjs';
 import { MAX_PROBES, ProbeStore } from './probeStore.mjs';
 import { fetchRecipePage, RecipePageError } from './recipePage.mjs';
+import { Scale } from './scale.mjs';
 
 const UPDATE_INTERVAL_MS = 1_000;
+/** Slower than this and you have poured too much before you see it */
+const SCALE_INTERVAL_MS = 150;
 const HEARTBEAT_MS = 20_000;
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
 const MAX_LIBRARY_BYTES = 64 * 1024 * 1024; // One cookbook cover photo can be megabytes
@@ -115,6 +120,19 @@ export function createKitchen({ mode = 'bluetooth', demoCount = 2, dataDir = nul
     for (const res of streams) res.write(message);
   });
 
+  // Demo mode is for trying everything without hardware, so it has a scale too
+  const scale = new Scale();
+  if (mode === 'demo') scale.pretend(true);
+  let scalePending = null;
+  scale.onChange(() => {
+    if (scalePending || streams.size === 0) return;
+    scalePending = setTimeout(() => {
+      scalePending = null;
+      const message = event('scale', scale.view());
+      for (const res of streams) res.write(message);
+    }, SCALE_INTERVAL_MS);
+  });
+
   function onStatus(value, message) {
     status = { status: value, message };
     broadcast();
@@ -153,7 +171,7 @@ export function createKitchen({ mode = 'bluetooth', demoCount = 2, dataDir = nul
       Connection: 'keep-alive',
       'X-Accel-Buffering': 'no',
     });
-    res.write(`retry: 3000\n\n${event('snapshot', view({ history: true }))}${event('library', library.version())}`);
+    res.write(`retry: 3000\n\n${event('snapshot', view({ history: true }))}${event('library', library.version())}${event('scale', scale.view())}`);
     streams.add(res);
     hub?.hurry();
     res.on('close', () => streams.delete(res));
@@ -200,6 +218,16 @@ export function createKitchen({ mode = 'bluetooth', demoCount = 2, dataDir = nul
       return sendJson(res, store.setSlot(id, slot ?? null) ? 200 : 400, view());
     }
 
+    if (method === 'PUT' && pathname === '/api/scale') {
+      const { on } = await readJson(req);
+      if (typeof on !== 'boolean') return sendJson(res, 400, { error: 'Say whether the scale is on.' });
+      scale.pretend(on);
+      return sendJson(res, 200, scale.view());
+    }
+    if (method === 'POST' && pathname === '/api/scale/pretend') {
+      return sendJson(res, scale.handle(await readJson(req)) ? 200 : 400, scale.view());
+    }
+
     if (method === 'POST' && pathname === '/api/library') {
       return sendJson(res, 200, library.sync(await readJson(req, MAX_LIBRARY_BYTES)));
     }
@@ -233,6 +261,8 @@ export function createKitchen({ mode = 'bluetooth', demoCount = 2, dataDir = nul
     close() {
       clearInterval(heartbeat);
       clearTimeout(pending);
+      clearTimeout(scalePending);
+      scale.stop();
       scanner?.stop();
       hub?.stop();
       for (const res of streams) res.end();

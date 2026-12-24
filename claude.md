@@ -42,11 +42,15 @@ src/
 │   ├── shopping/              # Multi-recipe shopping list (ShoppingListView)
 │   ├── share/                 # Opening /shared#… recipe links (SharedRecipeImport)
 │   ├── probes/                # ChefIQ probes: plan, prep, live panel, alarm, settings
+│   ├── scale/                 # Kitchen scale: bar, weights per ingredient, pretend controls, settings
 │   ├── chef-ollama/           # AI assistant
 │   └── settings/              # User preferences
 ├── services/                  # Business logic
 │   ├── probePlanner.ts        # Which probe goes where, for up to 4 (foods in probeFoods.ts)
 │   ├── probeAnalysis.ts       # Phase, time left and warnings from live readings
+│   ├── weighing.ts            # Follows the scale without taps: bowls, ticks, too much (pure reducer)
+│   ├── ingredientWeights.ts   # Cups to grams, and which ingredients are worth weighing
+│   ├── scaleFeed.ts           # The scale's weight from the server
 │   ├── recipeParser.ts        # AI recipe extraction
 │   ├── recipeSchema.ts        # Reads schema.org recipes from web pages, no AI needed
 │   ├── ollama.ts              # Ollama address: direct on the PC, via the server elsewhere
@@ -63,18 +67,19 @@ src/
 ├── hooks/useRouter.ts         # URL sync (deep links, back button)
 ├── hooks/useUnsavedChanges.ts # Ask before leaving an editor loses what was typed
 ├── hooks/useLibraryVersion.ts # Reload a screen's data when the library changes, here or elsewhere
-├── contexts/                  # ThemeContext, KeyboardShortcuts, ProbeContext (live feed), CookWatchContext (alarms)
+├── contexts/                  # ThemeContext, KeyboardShortcuts, ProbeContext (live feed), CookWatchContext (alarms), ScaleContext
 └── types/index.ts             # All TypeScript interfaces
 
 server/
 ├── index.mjs                  # npm start: static files + API on the home network
 ├── vitePlugin.mjs             # The same API inside the dev server
-├── kitchen.mjs                # API: /api/probes(/stream), /api/library, /api/recipe-page, /api/ollama, /api/health
+├── kitchen.mjs                # API: /api/probes(/stream), /api/scale, /api/library, /api/recipe-page, /api/ollama, /api/health
 ├── chefiq.mjs                 # Decoder for the probes' Bluetooth broadcasts
 ├── hub.mjs                    # Probes through the Smart Hub and ChefIQ's cloud (protocol: hubCloud.mjs, set-up: hubSetup.mjs)
 ├── probeStore.mjs             # Readings, history and probe numbers
 ├── libraryStore.mjs           # The library shared by all devices (data/library.json)
 ├── bluetooth.mjs              # Runs bluetoothWorker.mjs in its own process and restarts it
+├── scale.mjs                  # The kitchen scale's weight; only a pretend scale so far
 └── demoProbes.mjs             # Simulated probes
 ```
 
