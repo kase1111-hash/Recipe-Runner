@@ -12,7 +12,8 @@ import { ProbeStore } from './probeStore.mjs';
 
 const KEY = `AIza${'k'.repeat(35)}`;
 const RAW = {
-  address: 'C9:14:65:CA:07:9A', number: 2, battery: 88, is_docked: false,
+  address: 'c9:14:65:ca:07:9a', number: 2, name: 'Probe 2', battery_level: 88, dock_number: 1, registered: true,
+  is_active: false, is_overheat: false, is_sensor_fail: false, rssi: 0, type: 0, color: 3, ic_temp: 78.8, ext1_temp: 76.8,
   internal_temp: 140, ambient_temp: 350.6, tip1_temp: 140, tip2_temp: 150, tip3_temp: 160, tip4_temp: 212,
 };
 
@@ -80,6 +81,7 @@ describe('reading a probe', () => {
     expect(readHubProbe({ ...RAW, internal_temp: undefined, tip1_temp: 9999, ambient_temp: null, address: 'c91465ca079a' }))
       .toMatchObject({ id: 'c9:14:65:ca:07:9a', foodC: null, ambientC: null, tipsC: [null, 65.6, 71.1, 100] });
     expect(readHubProbe({ address: 'a', something: 'else' })).toBeNull();
+    expect(readHubProbe({ ...RAW, time_stamp: 1798143545 }).takenAt).toBe(1798143545_000);
     expect(readHubProbe(null)).toBeNull();
   });
 });
@@ -170,10 +172,40 @@ describe('startHub', () => {
     expect(reading()).toBeDefined();
     await vi.advanceTimersByTimeAsync(10 * 60_000);
     // More than a minute old: the app says the probe is lost and warns the cook
-    expect(store.now() - reading().t).toBeGreaterThan(4 * 60_000);
+    expect(store.now() - reading().t).toBeGreaterThan(7 * 60_000);
     probe = { ...RAW, tip4_temp: 212.5 };
     await vi.advanceTimersByTimeAsync(5_000);
     expect(store.now() - reading().t).toBeLessThan(6_000);
+    hub.stop();
+  });
+
+  it('only counts readings with a new time', async () => {
+    const seconds = () => Math.floor(Date.now() / 1000);
+    let takenAt = null;
+    const { reading, hub, store } = await start({
+      // Different values every time: the time alone gives an old reading away
+      state: () => probes({ ...RAW, tip4_temp: 200 + Math.random(), time_stamp: takenAt ?? seconds() }),
+    });
+    const age = () => store.now() - reading().t;
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(age()).toBeLessThan(6_000);
+    takenAt = seconds();
+    await vi.advanceTimersByTimeAsync(70_000);
+    expect(age()).toBeGreaterThan(60_000);
+    takenAt = null;
+    await vi.advanceTimersByTimeAsync(6_000);
+    expect(age()).toBeLessThan(6_000);
+    hub.stop();
+  });
+
+  it('does not take an old reading for a live one when it starts', async () => {
+    let takenAt = Math.floor(Date.now() / 1000) - 600;
+    const { reading, hub } = await start({ state: () => probes({ ...RAW, time_stamp: takenAt }) });
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(reading()).toBeUndefined();
+    takenAt += 5; // A computer whose clock is off still gets live readings
+    await vi.advanceTimersByTimeAsync(6_000);
+    expect(reading()).toBeDefined();
     hub.stop();
   });
 
@@ -189,7 +221,7 @@ describe('startHub', () => {
 
   it('survives lost answers, and connects again when the hub was off', async () => {
     let on = true;
-    const { onStatus, connect, reading, store, hub } = await start({ state: () => (on ? probes(RAW) : null) });
+    const { onStatus, connect, reading, store, hub } = await start({ state: () => (on ? probes({ ...RAW, tip4_temp: 200 + Math.random() }) : null) });
     on = false;
     await vi.advanceTimersByTimeAsync(20_000);
     expect(onStatus.mock.lastCall[0]).toBe('connected');

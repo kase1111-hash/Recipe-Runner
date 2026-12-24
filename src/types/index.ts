@@ -332,7 +332,7 @@ export type ProbeSlot = 1 | 2 | 3 | 4;
 
 export interface ProbeReading {
   t: number;                    // ms, on the server's clock
-  foodC: number | null;         // Coldest point in the food; null = no reading
+  foodC: number | null;         // Food, as ChefIQ works it out from the sensors; null = no reading
   ambientC: number | null;      // Air around the handle (oven, grill)
   tipsC: (number | null)[];     // Individual sensors along the probe
 }

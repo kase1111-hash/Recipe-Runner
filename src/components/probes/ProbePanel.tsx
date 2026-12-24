@@ -161,7 +161,7 @@ function LiveCard({ probe, all }: { probe: WatchedProbe; all: WatchedProbe[] }) 
         <ProbeChart samples={status.samples} targetC={task.pullC} unit={unit} label={`Probe ${task.slot}, food temperature`} />
         {tips.length > 1 && (
           <p style={{ margin: '0.5rem 0 0', fontSize: '0.875rem', color: 'var(--text-secondary)' }}>
-            Sensors along the probe: {tips.map((tip) => formatTemp(tip, unit)).join(', ')}. The coldest one counts.
+            Sensors along the probe: {tips.map((tip) => formatTemp(tip, unit)).join(', ')}. ChefIQ works out the food temperature from these.
           </p>
         )}
         <Button variant="ghost" size="sm" onClick={() => startOver(task.id)} style={{ marginTop: '0.5rem' }}>

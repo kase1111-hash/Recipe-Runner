@@ -64,7 +64,7 @@ export class ProbeStore {
     if (packet.battery !== undefined) probe.battery = packet.battery;
 
     if (packet.type === 'temperature') {
-      // The food reading is the coldest sensor. If it's missing, work it out.
+      // Without a food reading, the coldest sensor is the safest guess
       const tips = packet.tipsC.filter((tip) => tip !== null);
       const foodC = packet.foodC ?? (tips.length > 0 ? Math.min(...tips) : null);
       probe.reading = { t: now, foodC, ambientC: packet.ambientC, tipsC: packet.tipsC };

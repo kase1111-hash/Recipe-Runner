@@ -570,7 +570,7 @@ Each step contains a `visual_prompt` field:
 
 Up to four ChefIQ wireless probes, read over Bluetooth by the kitchen server (`server/`) on the user's computer. The probes broadcast their readings openly.
 
-Where that doesn't reach, the server can read them through the Smart Hub instead (`hub.mjs`), by way of ChefIQ's cloud and the user's ChefIQ account. `npm run hub` signs in, in the terminal on that computer: the password never passes through the app or the home network, and is not saved. A probe heard directly takes precedence. The hub is asked every 5 seconds while the app is open somewhere, less often otherwise. If a probe's readings stay exactly the same for 5 minutes they no longer count, so a hub that repeats old values can't pass for a live one. This interface is unofficial.
+Where that doesn't reach, the server can read them through the Smart Hub instead (`hub.mjs`), by way of ChefIQ's cloud and the user's ChefIQ account. `npm run hub` signs in, in the terminal on that computer: the password never passes through the app or the home network, and is not saved. A probe heard directly takes precedence. The hub is asked every 5 seconds while the app is open somewhere, less often otherwise. The hub goes on repeating the last reading of a probe it can't hear, so a reading only counts if its time is new, and not if the values have stayed exactly the same for 2 minutes. This interface is unofficial.
 
 #### 8.1 Plan
 

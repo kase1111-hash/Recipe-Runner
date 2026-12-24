@@ -86,6 +86,9 @@ If the computer can't hear the probes, it can get their readings from the hub ov
 3. Close Recipe Runner, run `npm run hub` in its folder, and follow the questions.
 4. Start Recipe Runner again.
 
+If Windows says that running scripts is disabled, type `npm.cmd` instead of `npm`.
+
+- **If a temperature only changes while the probe is in the hub,** register the probe with the hub again in the ChefIQ app. It can also help to turn off Bluetooth on your phone.
 - **If the internet, ChefIQ or the hub's Wi-Fi fails during a cook,** the readings stop, and the app warns that it lost the probe. Keep a thermometer at hand.
 - **Your password isn't saved,** but `data/hub.json` keeps you signed in, so don't share the `data` folder. `npm run hub -- --sign-out` removes it.
 - **ChefIQ hasn't approved this,** and its terms may not allow it.

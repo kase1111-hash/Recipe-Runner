@@ -148,7 +148,7 @@ function probeId(address) {
 
 /**
  * One probe from the hub's state, or null when it makes no sense.
- * @returns {null | { id: string, name: string|null, docked: boolean, battery?: number,
+ * @returns {null | { id: string, name: string|null, docked: boolean, battery?: number, takenAt?: number,
  *                    foodC: number|null, ambientC: number|null, tipsC: (number|null)[] }}
  */
 export function readHubProbe(raw) {
@@ -162,6 +162,8 @@ export function readHubProbe(raw) {
     id: probeId(raw.address),
     name: Number.isInteger(raw.number) ? `Probe ${raw.number}` : null,
     docked: Object.entries(raw).some(([key, value]) => /^(is_)?(docked|charging)$/i.test(key) && value === true),
+    // When the probe measured this, in ms. The hub sends seconds.
+    ...(Number.isFinite(raw.time_stamp) ? { takenAt: raw.time_stamp * (raw.time_stamp < 1e11 ? 1000 : 1) } : {}),
     ...(battery !== undefined ? { battery: Math.max(0, Math.min(100, Math.round(battery))) } : {}),
     foodC: celsius(food),
     ambientC: celsius(ambient),
