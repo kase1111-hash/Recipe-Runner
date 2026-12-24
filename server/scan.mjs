@@ -12,11 +12,13 @@ console.log('Listening for ChefIQ probes. Take a probe out of the hub to wake it
 const store = new ProbeStore();
 const unknownPackets = new Set();
 let heard = false;
+let heardProbe = false;
 
 const bluetooth = startBluetooth(store, {
   onStatus: (status, message) => console.log(`Bluetooth: ${message ?? status}`),
   onPacket: (id, hex, packet) => {
     heard = true;
+    if (packet) heardProbe = true;
     if (packet || unknownPackets.has(id)) return;
     unknownPackets.add(id);
     console.log(`Heard a ChefIQ device that is not a readable probe (usually the Smart Hub): ${id}  ${hex}`);
@@ -36,7 +38,14 @@ setInterval(() => {
 }, 5_000);
 
 setTimeout(() => {
-  if (heard) return;
+  if (heardProbe) return;
+  if (heard) {
+    console.log(
+      '\nThis computer hears ChefIQ\'s hub, but no probes. Take them out of the hub and bring them closer.\n' +
+      'If that doesn\'t help, "npm run hub" reads them through the hub instead, with your ChefIQ account.\n'
+    );
+    return;
+  }
   console.log(
     '\nNothing from a ChefIQ probe yet. Check that:\n' +
     '  - the probe is charged and out of the Smart Hub\n' +

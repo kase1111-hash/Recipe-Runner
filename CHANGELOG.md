@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - ChefIQ probes (up to four): a plan for each recipe, live temperatures and time left while cooking, alarms, and results in the cook history
+- ChefIQ probes that the computer can't hear over Bluetooth can be read through the Smart Hub, with a ChefIQ account (`npm run hub`)
 - One library on every device at home: recipes, cook history, bookshelves and the shopping list sync by themselves
 - Edit and delete saved recipes and cookbooks. Editing changes only what you touched, also when another device changed the same recipe
 - Kitchen server (`npm start`, used by `run.bat` and `run.sh`): opens the app on any phone, tablet or PC at home, with a QR code

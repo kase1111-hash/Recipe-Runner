@@ -18,6 +18,7 @@ npm install          # Install dependencies
 npm start            # Build, then serve the app to the whole home network, with Bluetooth probes
 npm run demo         # The same with simulated probes (npm run demo -- --demo=4 for four)
 npm run probes       # List the ChefIQ probes this computer can hear
+npm run hub          # Sign in to ChefIQ to read them through the Smart Hub (--sign-in again, --sign-out)
 npm run dev          # Dev server at http://localhost:5173 (same API; RECIPE_RUNNER_PROBES=demo|off)
 npm run build        # TypeScript compile + production build
 npm run lint         # ESLint check
@@ -70,6 +71,7 @@ server/
 ├── vitePlugin.mjs             # The same API inside the dev server
 ├── kitchen.mjs                # API: /api/probes(/stream), /api/library, /api/recipe-page, /api/ollama, /api/health
 ├── chefiq.mjs                 # Decoder for the probes' Bluetooth broadcasts
+├── hub.mjs                    # Probes through the Smart Hub and ChefIQ's cloud (protocol: hubCloud.mjs, set-up: hubSetup.mjs)
 ├── probeStore.mjs             # Readings, history and probe numbers
 ├── libraryStore.mjs           # The library shared by all devices (data/library.json)
 ├── bluetooth.mjs              # Runs bluetoothWorker.mjs in its own process and restarts it

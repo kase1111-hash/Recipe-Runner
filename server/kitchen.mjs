@@ -7,16 +7,18 @@
 //                                   (server-sent events)
 //   PUT    /api/probes/:id          { slot: 1-4 | null }
 //   DELETE /api/probes/:id          forget a probe
-//   POST   /api/probes/rescan       restart the Bluetooth scan
+//   POST   /api/probes/rescan       restart the Bluetooth scan and the hub connection
 //   POST   /api/library             exchange library changes (libraryStore.mjs)
 //   GET    /api/recipe-page?url=    download a recipe page
 //   *      /api/ollama/(chat|tags)  Ollama on this computer, for phones/tablets
 
+import { existsSync } from 'node:fs';
 import http from 'node:http';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startBluetooth } from './bluetooth.mjs';
 import { startDemoProbes } from './demoProbes.mjs';
+import { startHub } from './hub.mjs';
 import { LibraryStore } from './libraryStore.mjs';
 import { homeUrls, isHomeHost } from './network.mjs';
 import { MAX_PROBES, ProbeStore } from './probeStore.mjs';
@@ -83,7 +85,18 @@ export function createKitchen({ mode = 'bluetooth', demoCount = 2, dataDir = nul
   let scanner = null;
   let status = { status: 'off', message: null };
 
-  const view = (options) => ({ source: mode, ...status, ...store.snapshot(options) });
+  // The Smart Hub, once `npm run hub` has signed in to ChefIQ. null: not set up
+  const hubFile = dataDir && mode === 'bluetooth' ? join(dataDir, 'hub.json') : null;
+  let hub = null;
+  let hubStatus = null;
+
+  const view = (options) => ({
+    source: mode,
+    // With the hub connected, it doesn't matter whether Bluetooth works
+    ...(hubStatus?.status === 'connected' ? { status: 'scanning', message: null } : status),
+    hub: hubStatus,
+    ...store.snapshot(options),
+  });
   const event = (name, data) => `event: ${name}\ndata: ${JSON.stringify(data)}\n\n`;
 
   let pending = null;
@@ -107,6 +120,25 @@ export function createKitchen({ mode = 'bluetooth', demoCount = 2, dataDir = nul
     broadcast();
   }
   if (mode === 'bluetooth') scanner = startBluetooth(store, { onStatus });
+  function openHub() {
+    hub?.stop();
+    hub = null;
+    hubStatus = null;
+    if (hubFile && existsSync(hubFile)) {
+      const mine = startHub(store, {
+        file: hubFile,
+        isWatched: () => streams.size > 0,
+        onStatus: (value, message) => {
+          if (hub !== null && hub !== mine) return; // Already replaced
+          hubStatus = { status: value, message };
+          broadcast();
+        },
+      });
+      hub = mine;
+    }
+    broadcast();
+  }
+  openHub();
   if (mode === 'demo') scanner = startDemoProbes(store, { count: Math.min(demoCount, MAX_PROBES), onStatus });
 
   const heartbeat = setInterval(() => {
@@ -123,6 +155,7 @@ export function createKitchen({ mode = 'bluetooth', demoCount = 2, dataDir = nul
     });
     res.write(`retry: 3000\n\n${event('snapshot', view({ history: true }))}${event('library', library.version())}`);
     streams.add(res);
+    hub?.hurry();
     res.on('close', () => streams.delete(res));
   }
 
@@ -155,6 +188,7 @@ export function createKitchen({ mode = 'bluetooth', demoCount = 2, dataDir = nul
     if (method === 'GET' && pathname === '/api/probes/stream') return openStream(req, res);
     if (method === 'POST' && pathname === '/api/probes/rescan') {
       scanner?.restart();
+      openHub();
       return sendJson(res, 200, { ok: true });
     }
 
@@ -179,6 +213,7 @@ export function createKitchen({ mode = 'bluetooth', demoCount = 2, dataDir = nul
 
   return {
     store,
+    usesHub: () => hub !== null,
     /** @returns {Promise<boolean>} false when the request isn't for the API */
     async handle(req, res) {
       const url = new URL(req.url, 'http://kitchen');
@@ -199,6 +234,7 @@ export function createKitchen({ mode = 'bluetooth', demoCount = 2, dataDir = nul
       clearInterval(heartbeat);
       clearTimeout(pending);
       scanner?.stop();
+      hub?.stop();
       for (const res of streams) res.end();
     },
   };

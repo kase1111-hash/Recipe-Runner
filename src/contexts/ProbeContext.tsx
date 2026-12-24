@@ -14,10 +14,14 @@ export type ProbeFeedStatus =
   // From here on, as reported by the server
   | 'off' | 'starting' | 'scanning' | 'blocked' | 'unavailable' | 'restarting';
 
+/** Reading the probes through the Smart Hub (server/hub.mjs); null when that isn't set up */
+export type HubFeed = { status: 'connecting' | 'connected' | 'offline' | 'signed-out'; message: string | null } | null;
+
 export interface ProbeFeed {
   source: 'bluetooth' | 'demo' | 'off' | null;
   status: ProbeFeedStatus;
   message: string | null;
+  hub: HubFeed;
 }
 
 interface ProbeContextType {
@@ -42,6 +46,7 @@ interface ServerView {
   source: 'bluetooth' | 'demo' | 'off';
   status: ProbeFeedStatus;
   message: string | null;
+  hub?: HubFeed;
   now: number;
   probes: ServerProbe[];
 }
@@ -52,7 +57,7 @@ const HISTORY_MAX = 6_000;
 const nothing = async () => {};
 
 const ProbeContext = createContext<ProbeContextType>({
-  feed: { source: null, status: 'no-server', message: null },
+  feed: { source: null, status: 'no-server', message: null, hub: null },
   probes: [],
   serverNow: Date.now,
   assignSlot: nothing,
@@ -97,14 +102,14 @@ async function send(path: string, method: string, body?: unknown): Promise<Serve
 }
 
 export function ProbeProvider({ children }: { children: ReactNode }) {
-  const [feed, setFeed] = useState<ProbeFeed>({ source: null, status: 'connecting', message: null });
+  const [feed, setFeed] = useState<ProbeFeed>({ source: null, status: 'connecting', message: null, hub: null });
   const [probes, setProbes] = useState<ProbeDevice[]>([]);
   const [clockOffset, setClockOffset] = useState(0);
   const [unit, setUnitState] = useState(() => getPreferences().temperature_unit);
   const [owned, setOwnedState] = useState(() => getPreferences().probes_owned);
 
   const receive = useCallback((view: ServerView) => {
-    setFeed({ source: view.source, status: view.status, message: view.message });
+    setFeed({ source: view.source, status: view.status, message: view.message, hub: view.hub ?? null });
     setProbes((current) => mergeProbes(current, view.probes));
     setClockOffset((current) => {
       const offset = view.now - Date.now();
@@ -131,7 +136,7 @@ export function ProbeProvider({ children }: { children: ReactNode }) {
       source.addEventListener('library', (event: MessageEvent<string>) => serverHasVersion(JSON.parse(event.data)));
       source.onerror = () => {
         serverLost();
-        setFeed({ source: null, status: 'no-server', message: null });
+        setFeed({ source: null, status: 'no-server', message: null, hub: null });
         // The browser reconnects by itself after a dropped connection, but
         // gives up when the answer isn't an event stream
         if (source.readyState === EventSource.CLOSED) {

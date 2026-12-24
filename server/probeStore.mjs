@@ -15,6 +15,8 @@ const FULL_DETAIL_MS = 60 * 60_000;
 const THINNED_INTERVAL_MS = 60_000;
 // A gap this long is a new cook: old samples would only skew the estimate
 const NEW_SESSION_GAP_MS = 60 * 60_000;
+// While a probe is heard directly, its slower readings by way of the hub are left out
+const HEARD_DIRECTLY_MS = 30_000;
 
 /** The number in a name like "Probe 2" (set in the ChefIQ app), if it is 1-4 */
 function numberFromName(name) {
@@ -47,15 +49,17 @@ export class ProbeStore {
   }
 
   /** Feed one decoded packet (see decodeAdvertisement) from the probe `id` */
-  update(id, packet, { rssi = null } = {}) {
+  update(id, packet, { rssi = null, viaHub = false } = {}) {
     const now = this.now();
     let probe = this.probes.get(id);
+    if (viaHub && now - (probe?.heardDirectly ?? -Infinity) < HEARD_DIRECTLY_MS) return;
     const isNew = !probe;
     if (!probe) {
       probe = { id, name: null, slot: null, chosen: false, reading: null, history: [], battery: null };
       this.probes.set(id, probe);
     }
     probe.lastSeen = now;
+    if (!viaHub) probe.heardDirectly = now;
     probe.rssi = rssi;
     if (packet.battery !== undefined) probe.battery = packet.battery;
 
