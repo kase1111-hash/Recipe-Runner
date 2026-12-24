@@ -1,5 +1,5 @@
 import { useReducer, useEffect, useCallback, useState } from 'react';
-import { ThemeProvider, KeyboardShortcutsProvider, useCookWatch, useCookWatchActions, useShortcut, useTheme } from './contexts';
+import { ThemeProvider, KeyboardShortcutsProvider, useCookWatch, useCookWatchActions, useShortcut, useTheme, useWeighAction } from './contexts';
 import { ShoppingListView } from './components/shopping/ShoppingListView';
 import { CookbookLibrary } from './components/cookbook/CookbookLibrary';
 import { BookshelfView } from './components/cookbook/BookshelfView';
@@ -451,10 +451,12 @@ function App() {
   }, [cooking, watched]);
 
   /** Ends the current cook, alarms and timers included */
+  const weigh = useWeighAction();
   const endCurrentCook = useCallback(() => {
     if (cooking) clearTimers(cooking.recipe.id, cooking.recipe.steps.length);
     resetCook();
-  }, [cooking, resetCook]);
+    weigh({ type: 'reset' });
+  }, [cooking, resetCook, weigh]);
 
   /** Asks first if something is still going */
   const stopCurrentCook = useCallback((question: string): boolean => {
@@ -583,9 +585,10 @@ function App() {
 
   const handleCookingComplete = useCallback(() => {
     finishCook();
+    weigh({ type: 'reset' });
     if (state.selectedRecipe) clearTimers(state.selectedRecipe.id, state.selectedRecipe.steps.length);
     dispatch({ type: 'NAVIGATE', view: 'complete' });
-  }, [finishCook, state.selectedRecipe]);
+  }, [finishCook, weigh, state.selectedRecipe]);
 
   const handleCompletionFinished = useCallback(() => {
     dispatch({ type: 'BACK_TO_LIBRARY' });

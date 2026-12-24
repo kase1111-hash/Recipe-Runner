@@ -6,6 +6,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { getPreferences, savePreferences } from '../db';
 import { serverHasVersion, serverLost } from '../services/librarySync';
+import { scaleLost, scaleSays } from '../services/scaleFeed';
 import type { ProbeDevice, ProbeReading, ProbeSample, ProbeSlot, TemperatureUnit } from '../types';
 
 export type ProbeFeedStatus =
@@ -132,10 +133,12 @@ export function ProbeProvider({ children }: { children: ReactNode }) {
       };
       source.addEventListener('snapshot', onView);
       source.addEventListener('update', onView);
-      // The same connection brings word of library changes on other devices
+      // The same connection brings the scale's weight, and word of library changes on other devices
+      source.addEventListener('scale', (event: MessageEvent<string>) => scaleSays(JSON.parse(event.data)));
       source.addEventListener('library', (event: MessageEvent<string>) => serverHasVersion(JSON.parse(event.data)));
       source.onerror = () => {
         serverLost();
+        scaleLost();
         setFeed({ source: null, status: 'no-server', message: null, hub: null });
         // The browser reconnects by itself after a dropped connection, but
         // gives up when the answer isn't an event stream

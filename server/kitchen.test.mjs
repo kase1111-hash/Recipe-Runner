@@ -78,6 +78,36 @@ describe('library API', () => {
   });
 });
 
+describe('scale API', () => {
+  const send = (base, path, method, body, headers = {}) =>
+    fetch(`${base}/api/scale${path}`, { method, headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body) });
+
+  it('shows the weight on every open page while you pour', async () => {
+    const { base } = await openKitchen();
+    const pages = [1, 2].map(() => readEvents(`${base}/api/probes/stream`, 4, ['scale']));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    await send(base, '', 'PUT', { on: true });
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    expect((await send(base, '/pretend', 'POST', { add: 30 })).status).toBe(200);
+    for (const events of await Promise.all(pages)) {
+      expect(events.map(({ data }) => data && [data.grams, data.steady])).toEqual([null, [0, true], [30, false], [30, true]]);
+    }
+  });
+
+  it('has one from the start in demo mode only', async () => {
+    const first = async (options) => (await readEvents(`${(await openKitchen(options)).base}/api/probes/stream`, 1, ['scale']))[0].data;
+    expect(await first({ mode: 'demo' })).toMatchObject({ kind: 'pretend', grams: 0 });
+    expect(await first({ mode: 'off' })).toBeNull();
+  });
+
+  it('refuses other websites, nonsense, and pouring onto no scale', async () => {
+    const { base } = await openKitchen();
+    expect((await send(base, '', 'PUT', { on: true }, { Origin: 'https://example.com' })).status).toBe(403);
+    expect((await send(base, '', 'PUT', {})).status).toBe(400);
+    expect((await send(base, '/pretend', 'POST', { add: 5 })).status).toBe(400);
+  });
+});
+
 describe('probe API', () => {
   it('streams a full snapshot, then live updates without history', async () => {
     const { kitchen, base } = await openKitchen();

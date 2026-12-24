@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - ChefIQ probes (up to four): a plan for each recipe, live temperatures and time left while cooking, alarms, and results in the cook history
 - ChefIQ probes that the computer can't hear over Bluetooth can be read through the Smart Hub, with a ChefIQ account (`npm run hub`)
+- A pretend kitchen scale, to find out whether a real one is worth having (Settings → Probes & Scale): the weight stays in view while prepping and cooking, and it only asks for the ingredients that would spoil the dish
 - 13 more recipes in the Classic American Cooking cookbook, from prime rib and glazed ham to pancakes and apple pie. They are added once to libraries that still have this cookbook
 - One library on every device at home: recipes, cook history, bookshelves and the shopping list sync by themselves
 - Edit and delete saved recipes and cookbooks. Editing changes only what you touched, also when another device changed the same recipe

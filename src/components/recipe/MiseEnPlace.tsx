@@ -6,6 +6,10 @@ import { Button, Card } from '../common';
 import { findSubstitutions, type SubstitutionResult } from '../../services/substitutions';
 import { categorizeIngredient, type IngredientCategory } from '../../services/ingredientCategories';
 import { ProbePrep } from '../probes';
+import { ScaleBar, WeighChip } from '../scale';
+import { useScale, useWeighAction } from '../../contexts';
+import { keyOf, weighTargets, type WeighTarget } from '../../services/ingredientWeights';
+import { judge } from '../../services/weighing';
 import type { Recipe, Ingredient } from '../../types';
 
 interface MiseEnPlaceProps {
@@ -19,7 +23,15 @@ interface PrepItem extends Ingredient {
   gathered: boolean;
   prepped: boolean;
   substitution?: string;
+  /** What it should weigh; null without a scale, or when a scale is no help */
+  weight: WeighTarget | null;
 }
+
+/** What the cook did by hand. undefined: not touched, so the scale decides. */
+type ByHand = Pick<PrepItem, 'substitution'> & Partial<Pick<PrepItem, 'gathered' | 'prepped'>>;
+
+/** "Spooned into the cup and leveled": weighing makes that unnecessary */
+const HOW_TO_FILL_A_CUP = /\b(?:spooned|level(?:l?ed)?|packed)\b/i;
 
 type PrepCategory = 'proteins' | 'produce' | 'dairy' | 'pantry' | 'spices' | 'other';
 
@@ -50,16 +62,32 @@ function isReady(item: PrepItem): boolean {
 }
 
 export function MiseEnPlace({ recipe, onComplete, onBack }: MiseEnPlaceProps) {
-  const [prepItems, setPrepItems] = useState<PrepItem[]>(() =>
-    recipe.ingredients.map((ing, idx) => ({
-      ...ing,
-      id: `prep-${idx}`,
-      gathered: false,
-      // Only meaningful for items with a prep step — items without one are
-      // not pre-marked, so they can't inflate progress before anything is done
-      prepped: false,
-      substitution: undefined,
-    }))
+  const [byHand, setByHand] = useState<Record<string, ByHand>>({});
+  const { feed: scale, weighing } = useScale();
+  const weigh = useWeighAction();
+  const targets = useMemo(() => weighTargets(recipe), [recipe]);
+
+  const prepItems = useMemo<PrepItem[]>(
+    () =>
+      recipe.ingredients.map((ing, idx) => {
+        const id = `prep-${idx}`;
+        const hand = byHand[id] ?? {};
+        const weight = (scale && !hand.substitution && targets.find(({ key }) => key === keyOf(ing, idx))) || null;
+        const weighed = weight && weighing.done[weight.key];
+        // Once it's weighed it has been gathered, unless there isn't enough of it
+        const enough = Boolean(weighed && judge(weighed.grams, weighed.target) !== 'short');
+        return {
+          ...ing,
+          id,
+          weight,
+          substitution: hand.substitution,
+          gathered: hand.gathered ?? enough,
+          // Only meaningful for items with a prep step — items without one are
+          // not pre-marked, so they can't inflate progress before anything is done
+          prepped: hand.prepped ?? (enough && HOW_TO_FILL_A_CUP.test(ing.prep ?? '')),
+        };
+      }),
+    [recipe, byHand, scale, targets, weighing.done]
   );
   const [showSubstitutions, setShowSubstitutions] = useState<string | null>(null);
 
@@ -81,28 +109,13 @@ export function MiseEnPlace({ recipe, onComplete, onBack }: MiseEnPlaceProps) {
     return groups;
   }, [prepItems]);
 
-  const toggleGathered = (id: string) => {
-    setPrepItems(items =>
-      items.map(item =>
-        item.id === id ? { ...item, gathered: !item.gathered } : item
-      )
-    );
-  };
+  const change = (id: string, changes: ByHand) =>
+    setByHand((current) => ({ ...current, [id]: { ...current[id], ...changes } }));
 
-  const togglePrepped = (id: string) => {
-    setPrepItems(items =>
-      items.map(item =>
-        item.id === id ? { ...item, prepped: !item.prepped } : item
-      )
-    );
-  };
-
-  const setSubstitution = (id: string, sub: string) => {
-    setPrepItems(items =>
-      items.map(item =>
-        item.id === id ? { ...item, substitution: sub } : item
-      )
-    );
+  const setSubstitution = (item: PrepItem, sub: string) => {
+    change(item.id, { substitution: sub });
+    // Something else weighs something else
+    if (item.weight) weigh({ type: 'skip', key: item.weight.key });
     setShowSubstitutions(null);
   };
 
@@ -118,9 +131,22 @@ export function MiseEnPlace({ recipe, onComplete, onBack }: MiseEnPlaceProps) {
   }, [prepItems]);
 
   const allReady = prepItems.every(isReady);
+  // The mistakes worth fixing before the oven is on
+  const wrongWeights = prepItems.flatMap(({ item, weight }) => {
+    const weighed = weight?.matters && weighing.done[weight.key];
+    if (!weight?.matters || !weighed) return [];
+    const verdict = judge(weighed.grams, weighed.target);
+    if (verdict !== 'short' && verdict !== 'over') return [];
+    return [`${item}: ${weighed.grams} g instead of ${weighed.target} g ${verdict === 'over' ? weight.matters.over : weight.matters.under}.`];
+  });
 
   return (
     <div style={{ padding: 'var(--page-pad)', maxWidth: '800px', margin: '0 auto' }}>
+      {scale && (
+        <div className="scale-dock">
+          <ScaleBar recipe={recipe} stepIndex={null} />
+        </div>
+      )}
       <header style={{ marginBottom: '1.5rem' }}>
         <Button variant="ghost" onClick={onBack} style={{ marginBottom: '1rem' }}>
           ← Back
@@ -288,6 +314,7 @@ export function MiseEnPlace({ recipe, onComplete, onBack }: MiseEnPlaceProps) {
                         Prep: {item.prep}
                       </div>
                     )}
+                    {item.weight && <div style={{ marginTop: '0.375rem' }}><WeighChip target={item.weight} /></div>}
                   </div>
 
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginLeft: 'auto' }}>
@@ -307,7 +334,7 @@ export function MiseEnPlace({ recipe, onComplete, onBack }: MiseEnPlaceProps) {
                         <SubstitutionDropdown
                           ingredient={item.item}
                           fromRecipe={item.substitutes ?? []}
-                          onSelect={(sub) => setSubstitution(item.id, sub)}
+                          onSelect={(sub) => setSubstitution(item, sub)}
                           onClose={() => setShowSubstitutions(null)}
                         />
                       )}
@@ -315,7 +342,7 @@ export function MiseEnPlace({ recipe, onComplete, onBack }: MiseEnPlaceProps) {
 
                     {/* Gathered checkbox */}
                     <button
-                      onClick={() => toggleGathered(item.id)}
+                      onClick={() => change(item.id, { gathered: !item.gathered })}
                       style={{
                         width: '2rem',
                         height: '2rem',
@@ -337,7 +364,7 @@ export function MiseEnPlace({ recipe, onComplete, onBack }: MiseEnPlaceProps) {
                     {/* Prepped checkbox */}
                     {item.prep && (
                       <button
-                        onClick={() => togglePrepped(item.id)}
+                        onClick={() => change(item.id, { prepped: !item.prepped })}
                         style={{
                           width: '2rem',
                           height: '2rem',
@@ -366,6 +393,17 @@ export function MiseEnPlace({ recipe, onComplete, onBack }: MiseEnPlaceProps) {
 
       {/* Action Button */}
       <div style={{ marginTop: '2rem', textAlign: 'center' }}>
+        {wrongWeights.length > 0 && (
+          <div
+            role="alert"
+            style={{
+              marginBottom: '1rem', padding: '0.75rem 1rem', borderRadius: '0.5rem', textAlign: 'left',
+              background: 'var(--warning-bg)', border: '1px solid var(--warning-border)', color: 'var(--warning-text)',
+            }}
+          >
+            {wrongWeights.map((text) => <p key={text} style={{ fontWeight: 600 }}>⚠️ {text[0].toUpperCase() + text.slice(1)}</p>)}
+          </div>
+        )}
         {allReady ? (
           <Button onClick={onComplete} style={{ minWidth: '200px' }}>
             ✓ Start Cooking!

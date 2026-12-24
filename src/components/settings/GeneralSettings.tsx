@@ -7,6 +7,7 @@ import { useTheme, useEscapeToClose, type ThemeMode } from '../../contexts';
 import { getPreferences, savePreferences } from '../../db';
 import { validateOllamaEndpoint } from '../../services/utils';
 import { ProbeSettings } from '../probes';
+import { ScaleSettings } from '../scale';
 import { LibrarySync } from './LibrarySync';
 import { OtherDevices } from './OtherDevices';
 import type { ChefOllamaConfig, UserPreferences } from '../../types';
@@ -118,7 +119,7 @@ export function GeneralSettings({ onClose }: GeneralSettingsProps) {
   const tabs: { id: SettingsTab; label: string; icon: string }[] = [
     { id: 'general', label: 'General', icon: '⚙️' },
     { id: 'cooking', label: 'Cooking', icon: '🍳' },
-    { id: 'probes', label: 'Probes', icon: '🌡️' },
+    { id: 'probes', label: 'Probes & Scale', icon: '🌡️' },
     { id: 'ai', label: 'AI Settings', icon: '🤖' },
     { id: 'shortcuts', label: 'Shortcuts', icon: '⌨️' },
   ];
@@ -329,7 +330,12 @@ export function GeneralSettings({ onClose }: GeneralSettingsProps) {
             </div>
           )}
 
-          {activeTab === 'probes' && <ProbeSettings />}
+          {activeTab === 'probes' && (
+            <>
+              <ProbeSettings />
+              <ScaleSettings />
+            </>
+          )}
 
           {activeTab === 'ai' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>

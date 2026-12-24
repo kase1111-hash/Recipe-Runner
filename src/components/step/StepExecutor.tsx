@@ -6,6 +6,7 @@ import { useKeepAwake } from '../../hooks/useKeepAwake';
 import { readStored, timerKey } from '../../services/storage';
 import type { SavedTimer } from '../common/Timer';
 import { ProbePanel } from '../probes';
+import { ScaleBar, StepWeights } from '../scale';
 import type { Recipe, TimerState } from '../../types';
 
 // A resumed session can point past the end of a recipe that has since been
@@ -209,6 +210,9 @@ export function StepExecutor({
         <div style={{ ...pageWidth, marginTop: '0.5rem' }}>
           <ProgressBar value={currentStepIndex + 1} max={recipe.steps.length} showLabel={false} />
         </div>
+        <div style={pageWidth}>
+          <ScaleBar recipe={recipe} stepIndex={currentStepIndex} />
+        </div>
       </header>
 
       {/* Main Content: one column on phones; on wide screens the probes and
@@ -244,6 +248,7 @@ export function StepExecutor({
             <p style={{ fontSize: '1.1875rem', lineHeight: 1.65, color: 'var(--text-secondary)', margin: '1rem 0 0' }}>
               {currentStep.instruction}
             </p>
+            <StepWeights recipe={recipe} stepIndex={currentStepIndex} />
           </Card>
         </div>
 

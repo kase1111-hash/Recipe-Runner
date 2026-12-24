@@ -72,7 +72,7 @@ Good to know:
 - **Nothing shows up?** Close the app and run `npm run probes`. It lists what the computer receives. If that is only the hub, read the probes through the hub, as described below.
 - **None of this is official.** ChefIQ doesn't publish how the probes or the hub work, so an update from ChefIQ could break it.
 - **Linux** also needs `npm install dbus-next --no-save` for Bluetooth.
-- **Try it without probes:** `npm run demo` simulates two, cooking ten times faster than real ones. `npm run demo -- --demo=4` simulates four.
+- **Try it without probes:** `npm run demo` simulates two, cooking ten times faster than real ones, and a kitchen scale. `npm run demo -- --demo=4` simulates four.
 - **Second batch, or moved a probe?** Put it in the next piece and it starts over by itself once the food is back in the heat. Or open **Chart and sensors** on the probe's card and tap **Use this probe again**.
 - **Not for frying oil or candy.** The probes measure food up to 212°F (100°C).
 - **Check the food by hand** if a reading looks wrong. This is a cooking aid, not a certified food safety device.
@@ -92,6 +92,19 @@ If Windows says that running scripts is disabled, type `npm.cmd` instead of `npm
 - **If the internet, ChefIQ or the hub's Wi-Fi fails during a cook,** the readings stop, and the app warns that it lost the probe. Keep a thermometer at hand.
 - **Your password isn't saved,** but `data/hub.json` keeps you signed in, so don't share the `data` folder. `npm run hub -- --sign-out` removes it.
 - **ChefIQ hasn't approved this,** and its terms may not allow it.
+
+### Kitchen scale (pretend, for now)
+
+Recipe Runner can't read a real scale yet. A pretend one shows what it would be like, before you buy anything:
+
+1. Turn it on in **Settings → Probes & Scale**. It appears on all your devices.
+2. Start a baking recipe, such as Banana Bread. The scale bar stays at the top while you prep and cook.
+3. Tap **Bowl on**, then hold **Hold to pour**. Those buttons stand in for your hands; everything else works by itself.
+
+- **It only asks for what matters:** flour, sugar and cocoa in baking, and the liquid in bread. Tap any other weight if you want to check that too.
+- **No taps:** it leaves the bowl out, ticks an ingredient once the weight is right, and goes on with the next one, in the same bowl or another.
+- **It tells you when it's wrong,** what that does to the dish, and again before you start cooking.
+- **Weights for cups and spoons are standard values.** Brands differ a little.
 
 ### Optional: Ollama
 
