@@ -339,7 +339,17 @@ describe('Timer', () => {
       expect(vibrate).not.toHaveBeenCalled();
     });
 
-    it('"vibrate" vibrates without the alarm', () => {
+    it('"vibrate" still sounds on a computer, whose browser only claims to vibrate', () => {
+      Object.defineProperty(navigator, 'vibrate', { value: vi.fn(), configurable: true, writable: true });
+      setAlertType('vibrate');
+
+      runToCompletion();
+
+      expect(sound.play).toHaveBeenCalledTimes(1);
+    });
+
+    it('"vibrate" vibrates without the alarm on a phone', () => {
+      vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Linux; Android 15) Chrome/140 Mobile Safari/537.36');
       const vibrate = vi.fn();
       Object.defineProperty(navigator, 'vibrate', { value: vibrate, configurable: true, writable: true });
       setAlertType('vibrate');
@@ -375,5 +385,51 @@ describe('Timer', () => {
     expect(Howl).toHaveBeenCalledWith(
       expect.objectContaining({ src: ['/timer-alert.wav'], loop: true })
     );
+  });
+
+  describe('remembering a started timer', () => {
+    beforeEach(() => {
+      const stored = new Map<string, string>();
+      vi.mocked(window.localStorage.getItem).mockImplementation((key) => stored.get(key) ?? null);
+      vi.mocked(window.localStorage.setItem).mockImplementation((key, value) => void stored.set(key, value));
+      vi.mocked(window.localStorage.removeItem).mockImplementation((key) => void stored.delete(key));
+    });
+
+    /** Leave the page for a while, then open it again */
+    function reopenAfter(unmount: () => void, ms: number) {
+      unmount();
+      jumpClock(ms);
+      return render(<Timer defaultSeconds={60} storageKey="soup" />);
+    }
+
+    it('keeps running while the page is closed', () => {
+      const { unmount } = render(<Timer defaultSeconds={60} storageKey="soup" />);
+      fireEvent.click(screen.getByText('▶ Start'));
+      advance(10_000);
+      reopenAfter(unmount, 20_000);
+      expect(screen.getByText('00:30')).toBeInTheDocument();
+      advance(5_000);
+      expect(screen.getByText('00:25')).toBeInTheDocument();
+    });
+
+    it('rings on return when it ran out in the meantime', () => {
+      const { unmount } = render(<Timer defaultSeconds={60} storageKey="soup" />);
+      fireEvent.click(screen.getByText('▶ Start'));
+      reopenAfter(unmount, 5 * 60_000);
+      advance(1_000);
+      expect(sound.play).toHaveBeenCalled();
+    });
+
+    it('stays paused, and forgets a timer that was reset', () => {
+      const { unmount } = render(<Timer defaultSeconds={60} storageKey="soup" />);
+      fireEvent.click(screen.getByText('▶ Start'));
+      advance(10_000);
+      fireEvent.click(screen.getByText(/Pause/));
+      const again = reopenAfter(unmount, 5 * 60_000);
+      expect(screen.getByText('00:50')).toBeInTheDocument();
+      fireEvent.click(screen.getByText(/Reset/));
+      reopenAfter(again.unmount, 0);
+      expect(screen.getByText('01:00')).toBeInTheDocument();
+    });
   });
 });

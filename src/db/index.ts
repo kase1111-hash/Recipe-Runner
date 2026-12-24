@@ -86,6 +86,23 @@ import type {
   ShoppingListItem,
 } from '../types';
 
+/** The tables shared by all devices at home (services/librarySync.ts) */
+export const LIBRARY_TABLES = ['cookbooks', 'recipes', 'bookshelves', 'shoppingList'] as const;
+export type LibraryTable = (typeof LIBRARY_TABLES)[number];
+
+/** A record as this device last exchanged it with the kitchen server */
+export interface SyncBase {
+  key: string;   // "recipes/<id>"
+  rev: number;   // The server's version of it
+  json: string;  // Its content then; "null" if it was deleted
+}
+
+export interface SyncState {
+  key: 'library';
+  epoch: string;
+  rev: number;
+}
+
 // ============================================
 // Database Schema
 // ============================================
@@ -98,6 +115,8 @@ export class RecipeRunnerDB extends Dexie {
   imageCache!: Table<{ id: string; recipe_id: string; step_index: number; image_data: string | Blob; version: number; created_at: string }>;
   bookshelves!: Table<Bookshelf>;
   shoppingList!: Table<ShoppingListItem>;
+  syncBase!: Table<SyncBase, string>;
+  syncState!: Table<SyncState, string>;
 
   constructor() {
     super('RecipeRunnerDB');
@@ -130,10 +149,26 @@ export class RecipeRunnerDB extends Dexie {
       bookshelves: 'id, name, sort_order, created_at, modified_at',
       shoppingList: 'id, recipe_id, added_at',
     });
+
+    // Version 4: What was last exchanged with the kitchen server, for syncing
+    this.version(4).stores({
+      syncBase: 'key',
+      syncState: 'key',
+    });
   }
 }
 
 export const db = new RecipeRunnerDB();
+
+/** Call `listener` after every change to the library, from any tab or from syncing */
+export function onLibraryChange(listener: () => void): () => void {
+  const tables = LIBRARY_TABLES.map((table) => `idb://${db.name}/${table}/`);
+  const handle = (parts: object) => {
+    if (Object.keys(parts).some((part) => tables.some((table) => part.startsWith(table)))) listener();
+  };
+  Dexie.on('storagemutated', handle);
+  return () => Dexie.on.storagemutated.unsubscribe(handle);
+}
 
 // ============================================
 // Cookbook Operations
@@ -168,8 +203,10 @@ export async function updateCookbook(id: string, updates: Partial<Cookbook>): Pr
 
 export async function deleteCookbook(id: string): Promise<void> {
   return withErrorHandling('deleteCookbook', async () => {
-    await db.transaction('rw', [db.cookbooks, db.recipes], async () => {
-      await db.recipes.where('cookbook_id').equals(id).delete();
+    await db.transaction('rw', [db.cookbooks, db.recipes, db.cookingSessions], async () => {
+      const recipeIds = await db.recipes.where('cookbook_id').equals(id).primaryKeys();
+      await db.recipes.bulkDelete(recipeIds);
+      await db.cookingSessions.bulkDelete(recipeIds);
       await db.cookbooks.delete(id);
     });
   });
@@ -265,8 +302,34 @@ export async function updateRecipe(id: string, updates: Partial<Recipe>): Promis
   });
 }
 
+/**
+ * Save an edited recipe. `changes` has only the fields that were edited, so
+ * whatever another device changed in the meantime is kept. If the recipe or
+ * its cookbook was deleted meanwhile, the edit brings it back.
+ */
+export async function saveRecipeEdit(
+  original: Recipe,
+  changes: Partial<Recipe>,
+  cookbook: Cookbook
+): Promise<Recipe> {
+  return withErrorHandling('saveRecipeEdit', async () => {
+    return await db.transaction('rw', [db.recipes, db.cookbooks], async () => {
+      const current = (await db.recipes.get(original.id)) ?? original;
+      const edited: Recipe = { ...current, ...changes, modified_at: new Date().toISOString() };
+      await db.recipes.put(edited);
+      if (!(await db.cookbooks.get(cookbook.id))) await db.cookbooks.put(cookbook);
+      return edited;
+    });
+  });
+}
+
 export async function deleteRecipe(id: string): Promise<void> {
-  await db.recipes.delete(id);
+  return withErrorHandling('deleteRecipe', async () => {
+    await db.transaction('rw', [db.recipes, db.cookingSessions], async () => {
+      await db.recipes.delete(id);
+      await db.cookingSessions.delete(id);
+    });
+  });
 }
 
 // ============================================
@@ -376,18 +439,21 @@ export async function getRecipeCountsByCourseType(
   return counts;
 }
 
+/** Returns false if the recipe doesn't exist (any more) */
 export async function addCookHistoryEntry(
   recipeId: string,
   entry: CookHistory
-): Promise<void> {
-  const recipe = await db.recipes.get(recipeId);
-  if (recipe) {
-    const updatedHistory = [...recipe.cook_history, entry];
+): Promise<boolean> {
+  // In one transaction, so a cook synced from another device can't get lost in between
+  return await db.transaction('rw', db.recipes, async () => {
+    const recipe = await db.recipes.get(recipeId);
+    if (!recipe) return false;
     await db.recipes.update(recipeId, {
-      cook_history: updatedHistory,
+      cook_history: [...recipe.cook_history, entry],
       modified_at: new Date().toISOString(),
     });
-  }
+    return true;
+  });
 }
 
 // ============================================
@@ -684,6 +750,8 @@ export const defaultPreferences: UserPreferences = {
   skill_level: 'intermediate',
   dark_mode: false,
   auto_generate_visuals: true,
+  temperature_unit: 'F',
+  probes_owned: 2,
 };
 
 function validateStoredPreferences(parsed: unknown): parsed is Partial<UserPreferences> {
@@ -701,6 +769,10 @@ function validateStoredPreferences(parsed: unknown): parsed is Partial<UserPrefe
     const validAlerts = ['sound', 'vibrate', 'both'];
     if (typeof obj.timer_alert_type !== 'string' || !validAlerts.includes(obj.timer_alert_type)) return false;
   }
+
+  // Validate probe settings if present
+  if (obj.temperature_unit !== undefined && obj.temperature_unit !== 'F' && obj.temperature_unit !== 'C') return false;
+  if (obj.probes_owned !== undefined && ![0, 1, 2, 3, 4].includes(obj.probes_owned as number)) return false;
 
   // Validate ollama_config if present
   if (obj.ollama_config !== undefined) {

@@ -149,12 +149,12 @@ export function GroceryChecklist({
   }
 
   return (
-    <div style={{ padding: '2rem', maxWidth: '800px', margin: '0 auto' }}>
-      <header style={{ marginBottom: '2rem' }}>
+    <div style={{ padding: 'var(--page-pad)', maxWidth: '800px', margin: '0 auto' }}>
+      <header style={{ marginBottom: '1.5rem' }}>
         <Button variant="ghost" onClick={onBack} style={{ marginBottom: '1rem' }}>
           ← Back
         </Button>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem 1rem', justifyContent: 'space-between', alignItems: 'flex-start' }}>
           <div>
             <h1
               style={{
@@ -168,8 +168,8 @@ export function GroceryChecklist({
             </h1>
             <p style={{ color: 'var(--text-tertiary)', margin: 0 }}>{recipe.name}</p>
           </div>
-          <div style={{ textAlign: 'right' }}>
-            <div style={{ fontSize: '0.875rem', color: 'var(--text-tertiary)', marginBottom: '0.25rem' }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', alignItems: 'center' }}>
+            <div style={{ fontSize: '0.875rem', color: 'var(--text-tertiary)' }}>
               Yield: <strong style={{ color: 'var(--text-primary)' }}>{recipe.yield}</strong>
             </div>
             {onOpenScaler && (
@@ -178,7 +178,7 @@ export function GroceryChecklist({
               </Button>
             )}
             {recipe.ingredients.length > 0 && (
-              <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.25rem' }}>
+              <div style={{ display: 'flex', gap: '0.5rem' }}>
                 <Button variant="secondary" size="sm" onClick={handleCopy}>
                   {copyStatus === 'copied' ? 'Copied!' : copyStatus === 'failed' ? 'Copy failed' : 'Export List'}
                 </Button>
@@ -244,7 +244,7 @@ export function GroceryChecklist({
               style={{
                 display: 'flex',
                 alignItems: 'center',
-                gap: '1rem',
+                gap: '0.75rem',
               }}
             >
               <button
@@ -318,7 +318,7 @@ export function GroceryChecklist({
                 variant="ghost"
                 size="sm"
                 onClick={() => handleMissingIngredient(ingredient, idx)}
-                style={{ color: 'var(--text-tertiary)' }}
+                style={{ color: 'var(--text-tertiary)', paddingInline: '0.5rem' }}
               >
                 Don't have this
               </Button>

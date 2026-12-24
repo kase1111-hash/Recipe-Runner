@@ -15,6 +15,8 @@ const storedPreferences: UserPreferences = {
   dark_mode: true,
   theme_mode: 'dark',
   auto_generate_visuals: true,
+  temperature_unit: 'F',
+  probes_owned: 2,
 };
 
 const savePreferencesMock = vi.fn();

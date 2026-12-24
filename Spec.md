@@ -112,11 +112,21 @@ COOK_HISTORY
 
 | Data Type | Storage | Sync |
 |-----------|---------|------|
-| Cookbooks | IndexedDB | Optional cloud |
-| Recipes | IndexedDB | Optional cloud |
-| User preferences | localStorage | Optional cloud |
-| Cook history | IndexedDB | Optional cloud |
-| Cached images | Cache API | Local only |
+| Cookbooks, bookshelves | IndexedDB | Kitchen server |
+| Recipes | IndexedDB | Kitchen server |
+| Cook history | IndexedDB | Kitchen server |
+| Shopping list | IndexedDB | Kitchen server |
+| Cook in progress | IndexedDB, localStorage | Local only |
+| User preferences | localStorage | Local only |
+| Cached images | IndexedDB | Local only |
+
+Every device keeps a full copy and works without the server. The kitchen server holds the shared copy (`data/library.json`) and announces changes over the live connection the probes use. Nothing leaves the home network.
+
+- **What to send:** each device remembers every record as last exchanged (`syncBase`). Whatever differs from that was changed on it.
+- **No overwriting:** the server refuses a change based on an old version and returns the current record. The device merges the two and tries again.
+- **Merging** is field by field: a field changed on one device is kept, the later edit wins if both changed it, and cooks from both are kept. An edited recipe survives a deletion elsewhere, together with its cookbook; a shopping item doesn't.
+- **A cook in progress** keeps its own copy of the recipe (in `cookingSessions`), so edits and deletions don't reach it.
+- **After every server start** the devices compare everything once. That repairs what a lost file, a restored backup or a new computer left behind.
 
 #### 1.3 Cookbook Operations
 
@@ -127,7 +137,8 @@ COOK_HISTORY
 | Clone cookbook | Duplicate with new ID for modification |
 | Export cookbook | JSON or PDF export |
 | Archive cookbook | Soft delete, recoverable |
-| Delete cookbook | Hard delete with confirmation |
+| Edit cookbook | Name, description, category and author |
+| Delete cookbook | Hard delete with confirmation, recipes included |
 
 ---
 
@@ -296,7 +307,7 @@ Chef Ollama is a context-aware AI assistant embedded in the cooking interface. I
 │  │ the amount — so about 2 tsp    │    │
 │  │ instead of 2 tbsp fresh.       │    │
 │  │                                │    │
-│  │ [Update Recipe] [Just This Time]│    │
+│  │ [Just This Time] [Add to Notes]│    │
 │  └─────────────────────────────────┘    │
 │                                         │
 │  ┌─────────────────────────────────┐    │
@@ -362,8 +373,8 @@ Every Chef Ollama request includes:
 When Chef Ollama suggests a change, user can:
 
 1. **Just this time** — Apply temporarily, don't save
-2. **Update recipe** — Permanently modify the recipe
-3. **Save as variant** — Create new recipe version
+2. **Add to recipe notes** — Keep the advice in the recipe's notes, shown on its page. Ingredients and steps are not rewritten: a misread amount would spoil the recipe unnoticed.
+3. **Save as new version** — Copy the recipe into the same cookbook, with the advice in its notes
 
 ```
 ┌─────────────────────────────────────────┐
@@ -555,6 +566,24 @@ Each step contains a `visual_prompt` field:
 
 ---
 
+### 8. ChefIQ Probes
+
+Up to four ChefIQ wireless probes, read over Bluetooth by the kitchen server (`server/`) on the user's computer. The probes broadcast their readings openly. The Smart Hub and the ChefIQ cloud have no public interface and are not used.
+
+#### 8.1 Plan
+
+`probePlanner.ts` finds the foods, targets and steps in a recipe and hands out the probes by priority: each main food first, then second spots, and extra pieces. An unused probe is preferred, and a probe still in unfinished food is never given another job. The probes stop at 212°F (100°C), so frying oil and sugar work only get a note. Targets come from the recipe, or from a food table when the recipe names none. The plan warns when a target is below the USDA minimum for the food. The user can change every assignment per recipe.
+
+#### 8.2 Watching
+
+`probeAnalysis.ts` turns the readings into a phase (waiting, working, close, ready, over, resting), a time estimate, and warnings: lost contact, low battery, probe not in the food, oven too hot or cool, stall, fell short while resting. Reaching a target takes two readings in a row. If the food then drops well below it while still in the heat (a moved probe, the next batch), the watch starts over and the alarm can ring again.
+
+#### 8.3 Alarms
+
+`CookWatchContext.tsx` sits above the screens, so alarms ring wherever the user is in the app. Each alarm rings until stopped. Progress is kept in local storage and survives a reload on any screen. `CookingBar.tsx` does the same for step timers, and shows the way back to the cooking screen. Starting another recipe asks first while something is still cooking.
+
+---
+
 ## User Interface Specifications
 
 ### Navigation Flow
@@ -592,10 +621,10 @@ Each step contains a `visual_prompt` field:
 
 | Breakpoint | Target | Layout |
 |------------|--------|--------|
-| < 480px | Phone portrait | Single column, large touch targets |
-| 480-768px | Phone landscape / small tablet | Single column, compact timer |
-| 768-1024px | Tablet | Two column (step + timer side-by-side) |
-| > 1024px | Desktop | Three column (nav + step + chat) |
+| < 900px | Phone, tablet portrait | Single column: instruction, probes, timers, tips |
+| ≥ 900px | Tablet landscape, PC | Two columns: instruction and tips beside probes and timers |
+
+Any touch screen gets controls of at least 44px and 16px input text, whatever its width.
 
 ---
 

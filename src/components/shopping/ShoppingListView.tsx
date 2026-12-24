@@ -12,6 +12,7 @@ import {
   formatShoppingListText,
   type ConsolidatedItem,
 } from '../../services/shoppingList';
+import { useLibraryVersion } from '../../hooks/useLibraryVersion';
 import { copyToClipboard } from '../../services/export';
 import type { ShoppingListItem } from '../../types';
 
@@ -41,9 +42,10 @@ export function ShoppingListView({ onBack }: ShoppingListViewProps) {
     }
   }, []);
 
+  const libraryVersion = useLibraryVersion();
   useEffect(() => {
     refresh();
-  }, [refresh]);
+  }, [refresh, libraryVersion]);
 
   useEffect(() => () => clearTimeout(copyTimer.current), []);
 
@@ -130,15 +132,15 @@ export function ShoppingListView({ onBack }: ShoppingListViewProps) {
 
   if (loading) {
     return (
-      <div style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-tertiary)' }}>
+      <div style={{ padding: 'var(--page-pad)', textAlign: 'center', color: 'var(--text-tertiary)' }}>
         Loading shopping list...
       </div>
     );
   }
 
   return (
-    <div style={{ padding: '2rem', maxWidth: '800px', margin: '0 auto' }}>
-      <header style={{ marginBottom: '2rem' }}>
+    <div style={{ padding: 'var(--page-pad)', maxWidth: '800px', margin: '0 auto' }}>
+      <header style={{ marginBottom: '1.5rem' }}>
         <Button variant="ghost" onClick={onBack} style={{ marginBottom: '1rem' }}>
           ← Back
         </Button>
@@ -262,6 +264,7 @@ export function ShoppingListView({ onBack }: ShoppingListViewProps) {
             aria-label="Add custom shopping item"
             style={{
               flex: 1,
+              minWidth: 0,
               padding: '0.5rem 0.75rem',
               borderRadius: '0.5rem',
               border: '1px solid var(--border-secondary)',
@@ -270,7 +273,7 @@ export function ShoppingListView({ onBack }: ShoppingListViewProps) {
               fontSize: '0.9375rem',
             }}
           />
-          <Button variant="secondary" size="sm" onClick={handleAddCustom} disabled={!customText.trim()}>
+          <Button variant="secondary" size="sm" onClick={handleAddCustom} disabled={!customText.trim()} style={{ whiteSpace: 'nowrap' }}>
             + Add
           </Button>
         </div>

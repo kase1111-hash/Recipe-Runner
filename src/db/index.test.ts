@@ -11,6 +11,10 @@ import {
   getRecipesByCookbook,
   updateRecipe,
   deleteRecipe,
+  saveRecipeEdit,
+  addCookHistoryEntry,
+  saveCookingSession,
+  getCookingSession,
   toggleFavorite,
   DatabaseError,
 } from './index';
@@ -201,6 +205,40 @@ describe('Database Operations', () => {
 
       const recipe = await getRecipe('test-recipe-1');
       expect(recipe).toBeUndefined();
+    });
+
+    it('ends the unfinished cook of a deleted recipe', async () => {
+      const session = { recipeId: mockRecipe.id, cookbookId: 'c', currentStepIndex: 1, checkedIngredients: [], activeTimers: [], startedAt: '', notes: '' };
+      await createRecipe(mockRecipe);
+      await saveCookingSession(session);
+      await deleteRecipe(mockRecipe.id);
+      expect(await getCookingSession(mockRecipe.id)).toBeUndefined();
+
+      await createRecipe(mockRecipe);
+      await saveCookingSession(session);
+      await deleteCookbook(mockRecipe.cookbook_id);
+      expect(await getCookingSession(mockRecipe.id)).toBeUndefined();
+    });
+
+    it('says so when there is no recipe to save a cook with', async () => {
+      const cook = { date: '2026-01-01', completed: true, notes: '', adjustments: [], rating: 4 };
+      expect(await addCookHistoryEntry(mockRecipe.id, cook)).toBe(false);
+      await createRecipe(mockRecipe);
+      expect(await addCookHistoryEntry(mockRecipe.id, cook)).toBe(true);
+    });
+
+    it('saves only what was edited, and brings back what was deleted meanwhile', async () => {
+      const cookbook = (await getCookbook(mockRecipe.cookbook_id))!;
+      await createRecipe(mockRecipe);
+      await updateRecipe(mockRecipe.id, { favorite: true });
+      const edited = await saveRecipeEdit(mockRecipe, { name: 'Better' }, cookbook);
+      expect(edited).toMatchObject({ name: 'Better', favorite: true });
+      expect(await getRecipe(mockRecipe.id)).toEqual(edited);
+
+      await deleteCookbook(cookbook.id);
+      await saveRecipeEdit(mockRecipe, { name: 'Again' }, cookbook);
+      expect(await getRecipe(mockRecipe.id)).toMatchObject({ name: 'Again', steps: mockRecipe.steps });
+      expect(await getCookbook(cookbook.id)).toEqual(cookbook);
     });
 
     it('toggles favorite status', async () => {

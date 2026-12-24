@@ -4,6 +4,9 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
+    "start": "vite build && node server/index.mjs",
+    "demo": "vite build && node server/index.mjs --demo",
+    "probes": "node server/scan.mjs",
     "dev": "vite",
     "build": "eslint . && tsc -b && vite build",
     "lint": "eslint .",
@@ -16,14 +19,15 @@
     "@types/dompurify": "3.0.5",
     "date-fns": "4.1.0",
     "dexie": "4.2.1",
-    "dompurify": "3.3.1",
+    "dompurify": "3.5.2",
     "howler": "2.2.4",
+    "nosleep.js": "0.12.0",
     "pdfjs-dist": "5.4.530",
     "qrcode": "1.5.4",
     "react": "19.2.3",
     "react-dom": "19.2.3",
     "tesseract.js": "7.0.0",
-    "uuid": "13.0.0"
+    "uuid": "13.0.2"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.1",
@@ -47,5 +51,8 @@
     "typescript-eslint": "^8.46.4",
     "vite": "^7.2.4",
     "vitest": "^3.0.0"
+  },
+  "optionalDependencies": {
+    "@stoprocent/noble": "2.8.0"
   }
 }

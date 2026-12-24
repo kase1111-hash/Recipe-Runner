@@ -291,7 +291,7 @@ function KeyboardShortcutsHelp({ onClose }: KeyboardShortcutsHelpProps) {
           padding: '2rem',
           maxWidth: '600px',
           width: '90%',
-          maxHeight: '80vh',
+          maxHeight: '80dvh',
           overflow: 'auto',
           boxShadow: '0 4px 24px rgba(0, 0, 0, 0.2)',
         }}

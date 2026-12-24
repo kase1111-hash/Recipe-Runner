@@ -14,7 +14,11 @@ const localStorageMock = {
   length: 0,
   key: vi.fn(),
 };
-Object.defineProperty(window, 'localStorage', { value: localStorageMock });
+// Server tests run in Node, without a window
+if (typeof window !== 'undefined') {
+  Object.defineProperty(window, 'localStorage', { value: localStorageMock });
+  window.scrollTo = vi.fn(); // jsdom has no layout to scroll
+}
 
 // Reset mocks between tests
 beforeEach(() => {

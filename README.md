@@ -28,6 +28,61 @@ Recipe Runner treats recipes as **programs for humans**:
 
 ---
 
+## Getting Started
+
+You need [Node.js](https://nodejs.org/) 20.19 or newer on one computer at home. That computer runs Recipe Runner for every other device.
+
+1. Double-click `run.bat` (Windows), or run `./run.sh` (Mac and Linux). The first start takes a few minutes.
+2. If Windows asks about network access, tick **Private networks** and choose **Allow**.
+3. Open `http://localhost:5173` on that computer.
+
+Keep the window open while you cook.
+
+### On a phone or tablet
+
+The device must be on the same Wi-Fi. Scan the QR code shown in the window, or the one in the app under **Settings → General**. To keep it handy, add it to the home screen from the browser's share or menu button.
+
+- **One library on every device.** Recipes, cook history, bookshelves and the shopping list are shared, and changes appear on the other devices within seconds. Settings stay on each device.
+- **Deleting a recipe or cookbook removes it from every device** and can't be undone. A cook in progress goes on with the recipe as it was, also after an edit.
+- **The computer has to be on to open the app.** A page that is already open keeps working without it, and catches up once it is back.
+- **Everyone on your Wi-Fi who opens the address can see and change the library.**
+- **Backup and moving:** the shared library is in the `data` folder on the computer. Copy that folder to a new computer to bring everything along.
+- **Alarms need the app open with the screen on.** Phones silence web pages in the background. While something is cooking, the screen stays on after your first tap. Any screen of the app will do: alarms ring on all of them, and a bar at the top takes you back to cooking.
+
+### ChefIQ probes
+
+Recipe Runner works with up to four ChefIQ wireless probes. For each recipe it picks which probe goes where, tells you when to put it in, estimates the time left, and rings when it's done.
+
+1. Turn on Bluetooth on the computer that runs Recipe Runner. It must be in range of the probes, ideally in or next to the kitchen.
+2. Take the probes out of the hub. That wakes them.
+3. Open **Settings → Probes**, set how many you own, and check that the numbers match the ones on your probes.
+
+The probe plan is on every recipe page, where you can change the food, the target or the probe.
+
+How the probes are used:
+
+| You have | For example |
+|---|---|
+| 1 probe | The slowest or riskiest spot, such as the chicken's thigh |
+| 2 probes | A second spot, such as the breast, or a second food in the same meal |
+| 3-4 probes | More pieces, both sides of a big roast, or milk for bread and yogurt |
+
+Good to know:
+
+- **The hub itself can't be read.** ChefIQ has no public interface for the hub or its cloud. The computer listens to the probes' own Bluetooth broadcasts instead. The probe format is not official, so an update from ChefIQ could break it.
+- **Nothing shows up?** Close the app and run `npm run probes`. It lists what the computer receives.
+- **Linux** also needs `npm install dbus-next --no-save` for Bluetooth.
+- **Try it without probes:** `npm run demo` simulates two, cooking ten times faster than real ones. `npm run demo -- --demo=4` simulates four.
+- **Second batch, or moved a probe?** Put it in the next piece and it starts over by itself once the food is back in the heat. Or open **Chart and sensors** on the probe's card and tap **Use this probe again**.
+- **Not for frying oil or candy.** The probes measure food up to 212°F (100°C).
+- **Check the food by hand** if a reading looks wrong. This is a cooking aid, not a certified food safety device.
+
+### Optional: Ollama
+
+[Ollama](https://ollama.com/) on the same computer powers Chef Ollama and the import of pasted text and files. Phones and tablets reach it through Recipe Runner. Importing from most recipe websites works without it.
+
+---
+
 ## Current Features
 
 ### Recipe Selection
@@ -54,6 +109,8 @@ Recipe Runner treats recipes as **programs for humans**:
 - Temperature card on final step for applicable recipes
 - Linear navigation (previous/next)
 - Progress indicator
+- Live probe temperatures, time left and alarms next to the instructions
+- Picks up at the same step, timers and probes included, after a reload
 
 ---
 
@@ -210,7 +267,7 @@ Each step includes a `visual_prompt` field — a detailed description of what su
 - IndexedDB for larger cookbook libraries
 - AI image generation API integration
 - Service worker for offline support
-- Optional cloud sync for cross-device access
+- Optional cloud sync for use away from home
 
 ### Data Flow
 ```

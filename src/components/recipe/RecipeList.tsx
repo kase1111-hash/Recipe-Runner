@@ -1,7 +1,9 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { Card, Button, DifficultyBadge, FavoriteButton } from '../common';
+import { Card, Button, DifficultyBadge, FavoriteButton, PageActions } from '../common';
+import { CookbookModal } from '../cookbook/CookbookModal';
 import { useShortcut } from '../../contexts';
 import { getRecipesByCookbook, getRecipeCountsByCourseType } from '../../db';
+import { useLibraryVersion } from '../../hooks/useLibraryVersion';
 import type { Cookbook, Recipe, CourseType } from '../../types';
 import { CourseTypeLabels } from '../../types';
 
@@ -9,6 +11,7 @@ interface RecipeListProps {
   cookbook: Cookbook;
   onSelectRecipe: (recipe: Recipe) => void;
   onAddRecipe: () => void;
+  onDeleteCookbook: () => void;
   onBack: () => void;
 }
 
@@ -17,7 +20,7 @@ type SortOption = 'name' | 'difficulty' | 'time' | 'recent';
 
 const RECIPES_PER_PAGE = 50;
 
-export function RecipeList({ cookbook, onSelectRecipe, onAddRecipe, onBack }: RecipeListProps) {
+export function RecipeList({ cookbook, onSelectRecipe, onAddRecipe, onDeleteCookbook, onBack }: RecipeListProps) {
   const [recipes, setRecipes] = useState<Recipe[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
@@ -26,7 +29,7 @@ export function RecipeList({ cookbook, onSelectRecipe, onAddRecipe, onBack }: Re
   const [courseTypeFilter, setCourseTypeFilter] = useState<CourseType | 'all' | 'uncategorized'>('all');
   const [courseTypeCounts, setCourseTypeCounts] = useState<Record<string, number>>({});
   const [displayCount, setDisplayCount] = useState(RECIPES_PER_PAGE);
-  const listRef = useRef<HTMLDivElement>(null);
+  const [editing, setEditing] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
   // '/' focuses the search box
@@ -47,23 +50,15 @@ export function RecipeList({ cookbook, onSelectRecipe, onAddRecipe, onBack }: Re
     }
   }, [cookbook.id]);
 
+  const libraryVersion = useLibraryVersion();
   useEffect(() => {
     loadRecipes();
-  }, [loadRecipes]);
+  }, [loadRecipes, libraryVersion]);
 
   // Reset display count when filters change
   useEffect(() => {
     setDisplayCount(RECIPES_PER_PAGE);
   }, [searchQuery, filter, sortBy, courseTypeFilter]);
-
-  // Load more recipes when scrolling near bottom
-  const handleScroll = useCallback(() => {
-    if (!listRef.current) return;
-    const { scrollTop, scrollHeight, clientHeight } = listRef.current;
-    if (scrollHeight - scrollTop - clientHeight < 200) {
-      setDisplayCount((prev) => prev + RECIPES_PER_PAGE);
-    }
-  }, []);
 
   // Filter and sort recipes
   const filteredRecipes = useMemo(() => {
@@ -154,13 +149,13 @@ export function RecipeList({ cookbook, onSelectRecipe, onAddRecipe, onBack }: Re
 
   if (loading) {
     return (
-      <div style={{ padding: '2rem', maxWidth: '1200px', margin: '0 auto' }}>
+      <div style={{ padding: 'var(--page-pad)', maxWidth: '1200px', margin: '0 auto' }}>
         <div style={{ marginBottom: '2rem' }}>
           <div style={{ width: '120px', height: '1rem', background: 'var(--border-primary)', borderRadius: '0.25rem', marginBottom: '1rem', animation: 'pulse 1.5s ease-in-out infinite' }} />
           <div style={{ width: '250px', height: '1.75rem', background: 'var(--border-primary)', borderRadius: '0.5rem', marginBottom: '0.5rem', animation: 'pulse 1.5s ease-in-out infinite' }} />
           <div style={{ width: '180px', height: '1rem', background: 'var(--border-primary)', borderRadius: '0.25rem', animation: 'pulse 1.5s ease-in-out infinite' }} />
         </div>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: '1rem' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 300px), 1fr))', gap: '1rem' }}>
           {[1, 2, 3, 4, 5, 6].map((i) => (
             <Card key={i}>
               <div style={{ width: '80%', height: '1.125rem', background: 'var(--border-primary)', borderRadius: '0.25rem', marginBottom: '0.75rem', animation: 'pulse 1.5s ease-in-out infinite' }} />
@@ -179,16 +174,21 @@ export function RecipeList({ cookbook, onSelectRecipe, onAddRecipe, onBack }: Re
   }
 
   return (
-    <div style={{ padding: '2rem', maxWidth: '1200px', margin: '0 auto' }}>
-      <header style={{ marginBottom: '2rem' }}>
-        <Button variant="ghost" onClick={onBack} style={{ marginBottom: '1rem' }}>
-          ← Back to Library
-        </Button>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+    <div style={{ padding: 'var(--page-pad)', maxWidth: '1200px', margin: '0 auto' }}>
+      <header style={{ marginBottom: '1.5rem' }}>
+        <PageActions
+          backLabel="← Library"
+          onBack={onBack}
+          thing="cookbook"
+          onEdit={() => setEditing(true)}
+          onDelete={onDeleteCookbook}
+        />
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '1rem', justifyContent: 'space-between', alignItems: 'flex-start' }}>
           <div>
             <h1
               style={{
-                fontSize: '2rem',
+                fontSize: 'clamp(1.625rem, 5vw, 2rem)',
+                lineHeight: 1.25,
                 fontWeight: 700,
                 color: 'var(--text-primary)',
                 margin: 0,
@@ -203,6 +203,10 @@ export function RecipeList({ cookbook, onSelectRecipe, onAddRecipe, onBack }: Re
           <Button onClick={onAddRecipe}>+ Import Recipe</Button>
         </div>
       </header>
+
+      {editing && (
+        <CookbookModal cookbook={cookbook} onSaved={() => setEditing(false)} onClose={() => setEditing(false)} />
+      )}
 
       {/* Search and Filters */}
       {recipes.length > 0 && (
@@ -332,16 +336,7 @@ export function RecipeList({ cookbook, onSelectRecipe, onAddRecipe, onBack }: Re
           </Button>
         </Card>
       ) : (
-        <div
-          ref={listRef}
-          onScroll={handleScroll}
-          style={{
-            display: 'grid',
-            gap: '1rem',
-            maxHeight: 'calc(100vh - 300px)',
-            overflowY: 'auto',
-          }}
-        >
+        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: '1rem' }}>
           {displayedRecipes.map((recipe) => (
             <Card
               key={recipe.id}
@@ -355,7 +350,7 @@ export function RecipeList({ cookbook, onSelectRecipe, onAddRecipe, onBack }: Re
                   alignItems: 'flex-start',
                 }}
               >
-                <div style={{ flex: 1 }}>
+                <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.5rem' }}>
                     <h3
                       style={{
@@ -383,7 +378,8 @@ export function RecipeList({ cookbook, onSelectRecipe, onAddRecipe, onBack }: Re
                   <div
                     style={{
                       display: 'flex',
-                      gap: '1rem',
+                      flexWrap: 'wrap',
+                      gap: '0.25rem 1rem',
                       fontSize: '0.875rem',
                       color: 'var(--text-tertiary)',
                     }}
@@ -397,7 +393,7 @@ export function RecipeList({ cookbook, onSelectRecipe, onAddRecipe, onBack }: Re
                     )}
                   </div>
                 </div>
-                <div style={{ display: 'flex', alignItems: 'flex-start', gap: '0.75rem', marginLeft: '1rem' }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', alignItems: 'center', gap: '0.5rem', marginLeft: '0.5rem' }}>
                   <FavoriteButton
                     recipeId={recipe.id}
                     initialFavorite={recipe.favorite || false}
@@ -466,16 +462,9 @@ export function RecipeList({ cookbook, onSelectRecipe, onAddRecipe, onBack }: Re
 
           {/* Load More / Pagination Indicator */}
           {hasMoreRecipes && (
-            <div
-              style={{
-                padding: '1rem',
-                textAlign: 'center',
-                color: 'var(--text-tertiary)',
-                fontSize: '0.875rem',
-              }}
-            >
-              Showing {displayedRecipes.length} of {filteredRecipes.length} recipes. Scroll for more...
-            </div>
+            <Button variant="secondary" onClick={() => setDisplayCount((count) => count + RECIPES_PER_PAGE)}>
+              Show more ({displayedRecipes.length} of {filteredRecipes.length} shown)
+            </Button>
           )}
         </div>
       )}

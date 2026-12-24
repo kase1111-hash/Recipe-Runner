@@ -6,13 +6,16 @@ import { Button, Card } from '../common';
 import { useTheme, useEscapeToClose, type ThemeMode } from '../../contexts';
 import { getPreferences, savePreferences } from '../../db';
 import { validateOllamaEndpoint } from '../../services/utils';
+import { ProbeSettings } from '../probes';
+import { LibrarySync } from './LibrarySync';
+import { OtherDevices } from './OtherDevices';
 import type { ChefOllamaConfig, UserPreferences } from '../../types';
 
 interface GeneralSettingsProps {
   onClose: () => void;
 }
 
-type SettingsTab = 'general' | 'cooking' | 'ai' | 'shortcuts';
+type SettingsTab = 'general' | 'cooking' | 'probes' | 'ai' | 'shortcuts';
 
 // Matches the input's min/max. The db only rejects timeouts under 1 s, but a
 // rejected value makes getPreferences fall back to defaults for EVERY setting.
@@ -115,6 +118,7 @@ export function GeneralSettings({ onClose }: GeneralSettingsProps) {
   const tabs: { id: SettingsTab; label: string; icon: string }[] = [
     { id: 'general', label: 'General', icon: '⚙️' },
     { id: 'cooking', label: 'Cooking', icon: '🍳' },
+    { id: 'probes', label: 'Probes', icon: '🌡️' },
     { id: 'ai', label: 'AI Settings', icon: '🤖' },
     { id: 'shortcuts', label: 'Shortcuts', icon: '⌨️' },
   ];
@@ -139,9 +143,8 @@ export function GeneralSettings({ onClose }: GeneralSettingsProps) {
         style={{
           background: 'var(--card-bg)',
           borderRadius: '1rem',
-          width: '90%',
-          maxWidth: '700px',
-          maxHeight: '85vh',
+          width: 'min(700px, 100% - 1.5rem)',
+          maxHeight: '85dvh',
           display: 'flex',
           flexDirection: 'column',
           overflow: 'hidden',
@@ -151,7 +154,7 @@ export function GeneralSettings({ onClose }: GeneralSettingsProps) {
         {/* Header */}
         <div
           style={{
-            padding: '1.5rem',
+            padding: '1rem var(--page-pad)',
             borderBottom: '1px solid var(--border-primary)',
             display: 'flex',
             justifyContent: 'space-between',
@@ -169,6 +172,7 @@ export function GeneralSettings({ onClose }: GeneralSettingsProps) {
             )}
             <button
               onClick={onClose}
+              aria-label="Close settings"
               style={{
                 border: 'none',
                 background: 'none',
@@ -186,10 +190,10 @@ export function GeneralSettings({ onClose }: GeneralSettingsProps) {
         <div
           style={{
             display: 'flex',
-            gap: '0.25rem',
-            padding: '0 1.5rem',
+            // All tabs in view: a scrolling strip hides that there are more
+            flexWrap: 'wrap',
+            padding: '0 0.75rem',
             borderBottom: '1px solid var(--border-primary)',
-            overflowX: 'auto',
           }}
         >
           {tabs.map((tab) => (
@@ -197,7 +201,7 @@ export function GeneralSettings({ onClose }: GeneralSettingsProps) {
               key={tab.id}
               onClick={() => setActiveTab(tab.id)}
               style={{
-                padding: '0.75rem 1rem',
+                padding: '0.75rem 0.625rem',
                 border: 'none',
                 background: 'none',
                 fontWeight: 500,
@@ -218,9 +222,20 @@ export function GeneralSettings({ onClose }: GeneralSettingsProps) {
         </div>
 
         {/* Content */}
-        <div style={{ flex: 1, overflow: 'auto', padding: '1.5rem' }}>
+        <div style={{ flex: 1, overflow: 'auto', padding: '1.25rem var(--page-pad)' }}>
           {activeTab === 'general' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+              <SettingSection title="Use on your phone or tablet" description="Open Recipe Runner on any device at home">
+                <OtherDevices />
+              </SettingSection>
+
+              <SettingSection
+                title="One library on every device"
+                description="Recipes, cook history, bookshelves and the shopping list. Settings stay on each device."
+              >
+                <LibrarySync />
+              </SettingSection>
+
               {/* Theme */}
               <SettingSection title="Theme" description="Choose your preferred color scheme">
                 <div style={{ display: 'flex', gap: '0.5rem' }}>
@@ -313,6 +328,8 @@ export function GeneralSettings({ onClose }: GeneralSettingsProps) {
               </Card>
             </div>
           )}
+
+          {activeTab === 'probes' && <ProbeSettings />}
 
           {activeTab === 'ai' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>

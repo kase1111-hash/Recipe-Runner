@@ -1,6 +1,7 @@
 // Chef Ollama - Context-Aware Cooking Assistant
 // Error handling, substitutions, and recipe modifications
 
+import { v4 as uuid } from 'uuid';
 import type {
   ChefOllamaConfig,
   ChefOllamaContext,
@@ -9,7 +10,8 @@ import type {
   Recipe,
   Ingredient,
 } from '../types';
-import { getPreferences } from '../db';
+import { createRecipe, getPreferences, getRecipe, updateRecipe } from '../db';
+import { ollamaUrl } from './ollama';
 import { sanitizeAiResponse } from './utils';
 import { findSubstitutions } from './substitutions';
 
@@ -58,7 +60,8 @@ const QUICK_ACTION_PROMPTS: Record<QuickAction, string> = {
 function buildContext(
   recipe: Recipe,
   currentStepIndex: number,
-  checkedIngredients: string[]
+  checkedIngredients: string[],
+  probeReadings: string[]
 ): ChefOllamaContext {
   const currentStep = recipe.steps[currentStepIndex];
   const preferences = getPreferences();
@@ -94,6 +97,7 @@ function buildContext(
       ingredients: recipe.ingredients,
       checked_ingredients: checkedIngredients,
       safe_temp: recipe.safe_temp,
+      probe_readings: probeReadings,
     },
     user_context: {
       times_cooked: timesCooked,
@@ -114,6 +118,7 @@ Current Recipe Context:
 - Ingredients: ${context.recipe_context.ingredients.map(i => `${i.amount} ${i.unit} ${i.item}`).join(', ')}
 - User has: ${context.recipe_context.checked_ingredients.join(', ') || 'ingredients not yet checked'}
 ${context.recipe_context.safe_temp ? `- Safe temperature: ${context.recipe_context.safe_temp.value}${context.recipe_context.safe_temp.unit} at ${context.recipe_context.safe_temp.location}` : ''}
+${context.recipe_context.probe_readings.length > 0 ? `- Live temperature probes in the food right now: ${context.recipe_context.probe_readings.join('; ')}` : ''}
 
 User Context:
 - Skill level: ${context.user_context.skill_level}
@@ -133,7 +138,7 @@ async function sendToOllama(
   const timeout = setTimeout(() => controller.abort(), config.timeout_ms);
 
   try {
-    const response = await fetch(`${config.endpoint}/api/chat`, {
+    const response = await fetch(ollamaUrl(config.endpoint, 'chat'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -171,7 +176,6 @@ export interface ChatResult {
   suggestedActions?: Array<{
     type: 'update_recipe' | 'just_this_time' | 'save_as_variant';
     label: string;
-    modification?: Partial<Recipe>;
   }>;
 }
 
@@ -183,11 +187,12 @@ export async function chatWithChef(
   recipe: Recipe,
   currentStepIndex: number,
   checkedIngredients: string[],
-  conversationHistory: ChefOllamaMessage[] = []
+  conversationHistory: ChefOllamaMessage[] = [],
+  probeReadings: string[] = []
 ): Promise<ChatResult> {
   const preferences = getPreferences();
   const config = preferences.ollama_config;
-  const context = buildContext(recipe, currentStepIndex, checkedIngredients);
+  const context = buildContext(recipe, currentStepIndex, checkedIngredients, probeReadings);
 
   const messages: ChefOllamaMessage[] = [
     { role: 'system', content: contextToSystemMessage(context) },
@@ -231,10 +236,11 @@ export async function executeQuickAction(
   additionalContext: string,
   recipe: Recipe,
   currentStepIndex: number,
-  checkedIngredients: string[]
+  checkedIngredients: string[],
+  probeReadings: string[] = []
 ): Promise<ChatResult> {
   const prompt = `${QUICK_ACTION_PROMPTS[action]}\n\nContext: ${additionalContext}`;
-  return chatWithChef(prompt, recipe, currentStepIndex, checkedIngredients);
+  return chatWithChef(prompt, recipe, currentStepIndex, checkedIngredients, [], probeReadings);
 }
 
 // ============================================
@@ -255,7 +261,7 @@ function parseActionsFromResponse(response: string): ChatResult['suggestedAction
   ) {
     actions.push(
       { type: 'just_this_time', label: 'Just This Time' },
-      { type: 'update_recipe', label: 'Update Recipe' }
+      { type: 'update_recipe', label: 'Add to Recipe Notes' }
     );
   }
 
@@ -263,10 +269,49 @@ function parseActionsFromResponse(response: string): ChatResult['suggestedAction
     response.toLowerCase().includes('variation') ||
     response.toLowerCase().includes('version')
   ) {
-    actions.push({ type: 'save_as_variant', label: 'Save as Variant' });
+    actions.push({ type: 'save_as_variant', label: 'Save as New Version' });
   }
 
   return actions.length > 0 ? actions : undefined;
+}
+
+// ============================================
+// Keeping Advice
+// ============================================
+
+// As a note rather than edited ingredients: the reply is free text, and a
+// misread amount would spoil the recipe without anyone noticing
+function withAdvice(notes: string | undefined, advice: string): string {
+  const note = `Chef's advice (${new Date().toLocaleDateString()}):\n${advice.trim()}`;
+  return notes?.trim() ? `${notes.trim()}\n\n${note}` : note;
+}
+
+/** Add the advice to the recipe's notes. Returns the new notes. */
+export async function addAdviceToNotes(recipeId: string, advice: string): Promise<string> {
+  const recipe = await getRecipe(recipeId);
+  if (!recipe) throw new Error('Recipe not found');
+  const notes = withAdvice(recipe.notes, advice);
+  await updateRecipe(recipeId, { notes });
+  return notes;
+}
+
+/** Copy the recipe, with the advice in its notes, into the same cookbook. Returns the copy's name. */
+export async function saveAsNewVersion(recipeId: string, advice: string): Promise<string> {
+  const recipe = await getRecipe(recipeId);
+  if (!recipe) throw new Error('Recipe not found');
+  const now = new Date().toISOString();
+  const name = `${recipe.name} (new version)`;
+  await createRecipe({
+    ...recipe,
+    id: uuid(),
+    name,
+    notes: withAdvice(recipe.notes, advice),
+    created_at: now,
+    modified_at: now,
+    cook_history: [],
+    favorite: false,
+  });
+  return name;
 }
 
 // ============================================
@@ -378,7 +423,7 @@ export async function testOllamaConnection(): Promise<{ connected: boolean; mode
   const preferences = getPreferences();
 
   try {
-    const response = await fetch(`${preferences.ollama_config.endpoint}/api/tags`, {
+    const response = await fetch(ollamaUrl(preferences.ollama_config.endpoint, 'tags'), {
       method: 'GET',
     });
 

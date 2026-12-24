@@ -5,7 +5,7 @@ import { addCookHistoryEntry } from '../../db';
 import type { Recipe } from '../../types';
 
 vi.mock('../../db', () => ({
-  addCookHistoryEntry: vi.fn().mockResolvedValue(undefined),
+  addCookHistoryEntry: vi.fn().mockResolvedValue(true),
 }));
 
 const mockRecipe: Recipe = {
@@ -321,8 +321,8 @@ describe('CookCompletion', () => {
   it('save button shows saving state while saving', async () => {
     // Make addCookHistoryEntry hang until we resolve it
     let resolvePromise: () => void;
-    const pendingPromise = new Promise<void>((resolve) => {
-      resolvePromise = resolve;
+    const pendingPromise = new Promise<boolean>((resolve) => {
+      resolvePromise = () => resolve(true);
     });
     vi.mocked(addCookHistoryEntry).mockReturnValueOnce(pendingPromise);
 

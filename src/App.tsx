@@ -1,19 +1,36 @@
 import { useReducer, useEffect, useCallback, useState } from 'react';
-import { ThemeProvider, KeyboardShortcutsProvider, useShortcut, useTheme } from './contexts';
+import { ThemeProvider, KeyboardShortcutsProvider, useCookWatch, useCookWatchActions, useShortcut, useTheme } from './contexts';
 import { ShoppingListView } from './components/shopping/ShoppingListView';
 import { CookbookLibrary } from './components/cookbook/CookbookLibrary';
 import { BookshelfView } from './components/cookbook/BookshelfView';
 import { RecipeList, RecipeScaler, MiseEnPlace, CookCompletion, RecipeDetail } from './components/recipe';
 import { GroceryChecklist } from './components/recipe/GroceryChecklist';
+import { CookingBar } from './components/step/CookingBar';
 import { StepExecutor } from './components/step/StepExecutor';
 import { ChefOllamaChat } from './components/chef-ollama/ChefOllamaChat';
 import { ErrorBoundary } from './components/common';
+import { ProbeAlarmDialog } from './components/probes';
 import { RecipeImport } from './components/import/RecipeImport';
 import { RecipeEditor } from './components/import/RecipeEditor';
 import { SharedRecipeImport } from './components/share/SharedRecipeImport';
+import { useLibraryVersion } from './hooks/useLibraryVersion';
 import { useRouter } from './hooks/useRouter';
-import { initializeDatabase, getRecipe, getCookbook, getActiveCookingSession, deleteCookingSession } from './db';
+import { confirmLeaving } from './hooks/useUnsavedChanges';
+import {
+  deleteCookbook,
+  deleteCookingSession,
+  deleteRecipe,
+  getActiveCookingSession,
+  getCookbook,
+  getRecipe,
+  getRecipesByCookbook,
+  initializeDatabase,
+} from './db';
 import { seedSampleData } from './data/sampleCookbook';
+import { getCookbookInCook, getRecipeInCook } from './services/currentCook';
+import { firstSync, startLibrarySync } from './services/librarySync';
+import { parsedFromRecipe } from './services/recipeParser';
+import { clearTimers, hasActiveTimers } from './services/storage';
 import type { Cookbook, Recipe, Ingredient, CookingSession } from './types';
 import type { ParsedRecipe } from './services/recipeParser';
 import type { ScaledRecipe } from './services/recipeScaling';
@@ -29,6 +46,7 @@ type AppView =
   | 'detail'
   | 'import'
   | 'edit'
+  | 'editrecipe'
   | 'groceries'
   | 'miseenplace'
   | 'cooking'
@@ -45,6 +63,8 @@ interface AppState {
   // from this so repeated scalings don't compound rounding
   baseRecipe: Recipe | null;
   parsedRecipe: ParsedRecipe | null;
+  // The saved recipe being edited: never the scaled one
+  editingRecipe: Recipe | null;
   checkedIngredients: string[];
   showChefOllama: boolean;
   chefInitialMessage: string | undefined;
@@ -55,6 +75,8 @@ interface AppState {
   resumeStepIndex: number;
   // Encoded recipe from a /shared#… link
   sharedPayload: string | null;
+  // Shown for a few seconds
+  notice: string | null;
 }
 
 // ============================================
@@ -69,6 +91,7 @@ type AppAction =
   | { type: 'START_COOKING' }
   | { type: 'SET_PARSED_RECIPE'; parsedRecipe: ParsedRecipe | null }
   | { type: 'SAVE_RECIPE' }
+  | { type: 'EDIT_RECIPE'; recipe: Recipe }
   | { type: 'SET_CHECKED_INGREDIENTS'; ingredients: string[] }
   | { type: 'OPEN_CHEF'; initialMessage?: string; stepIndex?: number }
   | { type: 'CLOSE_CHEF' }
@@ -78,6 +101,8 @@ type AppAction =
   | { type: 'BACK_TO_LIBRARY' }
   | { type: 'BACK_TO_COOKBOOK' }
   | { type: 'UPDATE_RECIPE'; recipe: Recipe }
+  | { type: 'LIBRARY_CHANGED'; cookbook?: Cookbook; recipe?: Recipe }
+  | { type: 'CLEAR_NOTICE' }
   | { type: 'SET_RESUME_SESSION'; session: CookingSession | null }
   | { type: 'SET_COOKING_STEP'; stepIndex: number }
   | { type: 'OPEN_SHARED'; payload: string }
@@ -87,6 +112,12 @@ type AppAction =
 // Initial State
 // ============================================
 
+// A phone opened for the first time waits this long for the library from the
+// computer before it starts with the samples
+const FIRST_SYNC_MS = 4_000;
+
+const NOTICE_MS = 8_000;
+
 const initialState: AppState = {
   initialized: false,
   view: 'library',
@@ -94,6 +125,7 @@ const initialState: AppState = {
   selectedRecipe: null,
   baseRecipe: null,
   parsedRecipe: null,
+  editingRecipe: null,
   checkedIngredients: [],
   showChefOllama: false,
   chefInitialMessage: undefined,
@@ -103,7 +135,10 @@ const initialState: AppState = {
   resumeSession: null,
   resumeStepIndex: 0,
   sharedPayload: null,
+  notice: null,
 };
+
+const sameContent = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 // ============================================
 // Reducer
@@ -121,7 +156,7 @@ function appReducer(state: AppState, action: AppAction): AppState {
         // resumeStepIndex tracks the step being cooked, so leaving and
         // re-entering the step executor (Exit, browser Back/Forward) resumes
         // where the cook left off. A finished cook starts the next from 1.
-        ...(action.view === 'complete' ? { resumeStepIndex: 0 } : {}),
+        ...(action.view === 'complete' ? { resumeStepIndex: 0, resumeSession: null } : {}),
       };
 
     case 'SELECT_COOKBOOK':
@@ -156,6 +191,9 @@ function appReducer(state: AppState, action: AppAction): AppState {
         refreshKey: state.refreshKey + 1,
         view: 'cookbook',
       };
+
+    case 'EDIT_RECIPE':
+      return { ...state, editingRecipe: action.recipe, view: 'editrecipe' };
 
     case 'SET_CHECKED_INGREDIENTS':
       return {
@@ -215,6 +253,43 @@ function appReducer(state: AppState, action: AppAction): AppState {
 
     case 'UPDATE_RECIPE':
       return { ...state, selectedRecipe: action.recipe, baseRecipe: null };
+
+    case 'LIBRARY_CHANGED': {
+      const { cookbook, recipe } = action;
+      const { view, selectedCookbook, selectedRecipe, baseRecipe } = state;
+      // Deleted on another device. An open editor or a cook in progress goes on.
+      const gone =
+        view === 'detail' && selectedRecipe && !recipe ? selectedRecipe.name
+        : view === 'cookbook' && selectedCookbook && !cookbook ? selectedCookbook.title
+        : null;
+      if (gone !== null) {
+        return {
+          ...state,
+          selectedCookbook: cookbook ?? null,
+          selectedRecipe: null,
+          baseRecipe: null,
+          checkedIngredients: [],
+          view: cookbook ? 'cookbook' : 'library',
+          notice: `“${gone}” was deleted on another device.`,
+        };
+      }
+
+      const next = { ...state };
+      if (cookbook) next.selectedCookbook = cookbook;
+      // The completion screen counts the cook it just saved by itself
+      if (recipe && selectedRecipe && view !== 'complete') {
+        const { notes, favorite, cook_history } = recipe;
+        // The recipe page shows the new version. A cook in progress and a
+        // scaled recipe only get what can't disturb them.
+        const news = view === 'detail' && !baseRecipe ? recipe : { notes, favorite, cook_history };
+        next.selectedRecipe = { ...selectedRecipe, ...news };
+        next.baseRecipe = baseRecipe && { ...baseRecipe, ...news };
+      }
+      return sameContent(next, state) ? state : next;
+    }
+
+    case 'CLEAR_NOTICE':
+      return { ...state, notice: null };
 
     case 'SET_RESUME_SESSION':
       return { ...state, resumeSession: action.session };
@@ -276,15 +351,19 @@ function App() {
 
   // Initialize database, seed sample data, and check for interrupted sessions
   useEffect(() => {
+    let stopSync: (() => void) | undefined;
+    let cancelled = false;
     async function init() {
       try {
         await initializeDatabase();
+        await firstSync(FIRST_SYNC_MS);
         await seedSampleData();
       } catch (error) {
         // A failed seed (quota, private-mode restrictions) must not strand
         // the app on the loading screen — continue with whatever loaded
         console.error('Initialization error:', error);
       }
+      if (!cancelled) stopSync = startLibrarySync();
       dispatch({ type: 'INITIALIZE' });
       // Check for interrupted cooking sessions
       try {
@@ -297,7 +376,34 @@ function App() {
       }
     }
     init();
+    return () => {
+      cancelled = true;
+      stopSync?.();
+    };
   }, []);
+
+  // Show changes to what is open, whether made here or on another device
+  const libraryVersion = useLibraryVersion();
+  const openCookbookId = state.selectedCookbook?.id;
+  const openRecipeId = state.selectedRecipe?.id;
+  useEffect(() => {
+    if (!openCookbookId) return;
+    let current = true;
+    Promise.all([getCookbook(openCookbookId), openRecipeId ? getRecipe(openRecipeId) : undefined])
+      .then(([cookbook, recipe]) => {
+        if (current) dispatch({ type: 'LIBRARY_CHANGED', cookbook, recipe });
+      })
+      .catch(() => {});
+    return () => {
+      current = false;
+    };
+  }, [libraryVersion, openCookbookId, openRecipeId, state.view]);
+
+  useEffect(() => {
+    if (!state.notice) return;
+    const timer = setTimeout(() => dispatch({ type: 'CLEAR_NOTICE' }), NOTICE_MS);
+    return () => clearTimeout(timer);
+  }, [state.notice]);
 
   // Track online/offline status
   const [isOffline, setIsOffline] = useState(!navigator.onLine);
@@ -312,6 +418,12 @@ function App() {
     };
   }, []);
 
+  // Every screen starts at its top. (Otherwise a long recipe page left the
+  // next screen scrolled halfway down.)
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }, [state.view, state.selectedRecipe?.id, state.selectedCookbook?.id]);
+
   // ============================================
   // Event Handlers
   // ============================================
@@ -324,9 +436,103 @@ function App() {
     dispatch({ type: 'SELECT_RECIPE', recipe });
   }, []);
 
+  const { cooking, watched } = useCookWatch();
+  const { resetCook, finishCook } = useCookWatchActions();
+
+  /** Something is in the oven or a timer is running */
+  const isStillCooking = useCallback((): boolean => {
+    const inFood = watched.some(({ status }) => status.isIn && status.connected && status.reachedAt === null);
+    return cooking !== null && (inFood || hasActiveTimers(cooking.recipe.id, cooking.recipe.steps.length));
+  }, [cooking, watched]);
+
+  /** Ends the current cook, alarms and timers included */
+  const endCurrentCook = useCallback(() => {
+    if (cooking) clearTimers(cooking.recipe.id, cooking.recipe.steps.length);
+    resetCook();
+  }, [cooking, resetCook]);
+
+  /** Asks first if something is still going */
+  const stopCurrentCook = useCallback((question: string): boolean => {
+    if (
+      isStillCooking() &&
+      !window.confirm(`${cooking?.recipe.name} is still cooking. This stops its probe alarms and timers. ${question}`)
+    ) return false;
+    endCurrentCook();
+    return true;
+  }, [cooking, isStillCooking, endCurrentCook]);
+
   const handleStartCooking = useCallback(() => {
+    // Nothing from an earlier, abandoned cook may ring during this one
+    if (!stopCurrentCook('Start anyway?')) return;
+    if (state.selectedRecipe) clearTimers(state.selectedRecipe.id, state.selectedRecipe.steps.length);
     dispatch({ type: 'START_COOKING' });
-  }, []);
+  }, [stopCurrentCook, state.selectedRecipe]);
+
+  const handleStopCooking = useCallback(async (recipe: Recipe) => {
+    if (!stopCurrentCook('Stop cooking?')) return;
+    dispatch({ type: 'SET_RESUME_SESSION', session: null });
+    await deleteCookingSession(recipe.id).catch(() => {});
+  }, [stopCurrentCook]);
+
+  const { checkedIngredients } = state;
+  const handleReturnToCooking = useCallback(async (recipe: Recipe, stepIndex: number) => {
+    if (!confirmLeaving()) return;
+    const cookbook = await getCookbookInCook(recipe);
+    dispatch({ type: 'RESUME_COOKING', recipe, cookbook, stepIndex, checkedIngredients });
+  }, [checkedIngredients]);
+
+  const { selectedCookbook, selectedRecipe, resumeSession } = state;
+
+  const handleEditRecipe = useCallback(async () => {
+    if (!selectedRecipe) return;
+    // The saved recipe: the one on screen may be scaled
+    const recipe = await getRecipe(selectedRecipe.id).catch(() => undefined);
+    if (recipe) dispatch({ type: 'EDIT_RECIPE', recipe });
+  }, [selectedRecipe]);
+
+  /** Asks, deletes, and ends a cook that was using it. Returns whether it was deleted. */
+  const confirmDelete = useCallback(async (
+    question: string,
+    recipeIds: string[],
+    remove: () => Promise<void>
+  ): Promise<boolean> => {
+    const inUse = cooking !== null && recipeIds.includes(cooking.recipe.id);
+    const warning = inUse && isStillCooking()
+      ? `${cooking.recipe.name} is still cooking. This stops its probe alarms and timers.\n\n`
+      : '';
+    if (!window.confirm(`${warning}${question}`)) return false;
+    try {
+      await remove();
+    } catch (error) {
+      console.error('Failed to delete:', error);
+      window.alert("Sorry, that couldn't be deleted. Please try again.");
+      return false;
+    }
+    if (inUse) endCurrentCook();
+    if (resumeSession && recipeIds.includes(resumeSession.recipeId)) dispatch({ type: 'SET_RESUME_SESSION', session: null });
+    return true;
+  }, [cooking, isStillCooking, endCurrentCook, resumeSession]);
+
+  const handleDeleteRecipe = useCallback(async () => {
+    if (!selectedRecipe) return;
+    const { id, name, cook_history } = selectedRecipe;
+    const cooks = cook_history.length;
+    const history = cooks === 0 ? '' : cooks === 1 ? ', together with the cook you saved' : `, together with the ${cooks} cooks you saved`;
+    const question = `Delete “${name}”?\n\nIt disappears from all your devices${history}. This can't be undone.`;
+    if (await confirmDelete(question, [id], () => deleteRecipe(id))) dispatch({ type: 'BACK_TO_COOKBOOK' });
+  }, [selectedRecipe, confirmDelete]);
+
+  const handleDeleteCookbook = useCallback(async () => {
+    if (!selectedCookbook) return;
+    const { id, title } = selectedCookbook;
+    const recipes = await getRecipesByCookbook(id).catch(() => []);
+    const count = recipes.length;
+    const contents = count === 0 ? '' : count === 1 ? ' and the recipe in it' : ` and the ${count} recipes in it`;
+    const question = `Delete “${title}”${contents}?\n\n${count === 0 ? 'It disappears' : 'They disappear'} from all your devices${count === 0 ? '' : ', cook history included'}. This can't be undone.`;
+    if (await confirmDelete(question, recipes.map((recipe) => recipe.id), () => deleteCookbook(id))) {
+      dispatch({ type: 'BACK_TO_LIBRARY' });
+    }
+  }, [selectedCookbook, confirmDelete]);
 
   const handleStartImport = useCallback(() => {
     dispatch({ type: 'NAVIGATE', view: 'import' });
@@ -338,6 +544,11 @@ function App() {
 
   const handleSaveRecipe = useCallback(() => {
     dispatch({ type: 'SAVE_RECIPE' });
+  }, []);
+
+  const handleRecipeEdited = useCallback((recipe: Recipe) => {
+    dispatch({ type: 'UPDATE_RECIPE', recipe });
+    dispatch({ type: 'NAVIGATE', view: 'detail' });
   }, []);
 
   const handleCancelImport = useCallback(() => {
@@ -366,8 +577,10 @@ function App() {
   }, []);
 
   const handleCookingComplete = useCallback(() => {
+    finishCook();
+    if (state.selectedRecipe) clearTimers(state.selectedRecipe.id, state.selectedRecipe.steps.length);
     dispatch({ type: 'NAVIGATE', view: 'complete' });
-  }, []);
+  }, [finishCook, state.selectedRecipe]);
 
   const handleCompletionFinished = useCallback(() => {
     dispatch({ type: 'BACK_TO_LIBRARY' });
@@ -384,8 +597,8 @@ function App() {
         // Stale history is better than blocking the next cook
       }
     }
-    dispatch({ type: 'START_COOKING' });
-  }, [state.selectedRecipe]);
+    handleStartCooking();
+  }, [state.selectedRecipe, handleStartCooking]);
 
   const handleOpenChefForIngredient = useCallback((ingredient: Ingredient) => {
     dispatch({
@@ -413,7 +626,7 @@ function App() {
   // Ctrl+H — inert in the editor for the same reason Escape is: it would
   // silently discard an in-progress recipe
   const handleHomeShortcut = useCallback(() => {
-    if (state.view === 'edit') return;
+    if (state.view === 'edit' || state.view === 'editrecipe') return;
     dispatch({ type: 'BACK_TO_LIBRARY' });
   }, [state.view]);
 
@@ -461,7 +674,7 @@ function App() {
   }, []);
 
   // Escape mirrors each view's on-screen back button. Deliberately inert in
-  // 'edit' (a stray Escape must not discard an in-progress recipe edit),
+  // both editors (a stray Escape must not discard an in-progress recipe edit),
   // 'cooking' (a stray keypress mid-cook must not exit the step executor —
   // it has its own Exit button) and 'complete' (user should choose Save or
   // Done explicitly).
@@ -507,7 +720,7 @@ function App() {
     const session = state.resumeSession;
     try {
       const [recipe, cookbook] = await Promise.all([
-        getRecipe(session.recipeId),
+        getRecipeInCook(session.recipeId),
         getCookbook(session.cookbookId),
       ]);
       if (recipe && cookbook) {
@@ -543,7 +756,7 @@ function App() {
       <ThemeProvider>
         <div
           style={{
-            minHeight: '100vh',
+            minHeight: '100dvh',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
@@ -567,14 +780,14 @@ function App() {
     <ThemeProvider>
       <KeyboardShortcutsProvider>
         <AppShortcuts onHome={handleHomeShortcut} onEscape={handleEscape} />
-        <div style={{ minHeight: '100vh', background: 'var(--bg-secondary)', color: 'var(--text-primary)' }}>
+        <div style={{ minHeight: '100dvh', background: 'var(--bg-secondary)', color: 'var(--text-primary)' }}>
           {/* Offline Indicator */}
           {isOffline && (
             <div
               style={{
                 background: 'var(--warning-bg)',
                 borderBottom: '1px solid var(--warning-border)',
-                padding: '0.5rem 2rem',
+                padding: '0.5rem var(--page-pad)',
                 textAlign: 'center',
                 fontSize: '0.875rem',
                 color: 'var(--warning-text)',
@@ -584,19 +797,38 @@ function App() {
             </div>
           )}
 
+          {state.notice && (
+            <div
+              role="status"
+              style={{
+                background: 'var(--info-bg)',
+                borderBottom: '1px solid var(--border-primary)',
+                padding: '0.5rem var(--page-pad)',
+                textAlign: 'center',
+                fontSize: '0.875rem',
+                color: 'var(--text-primary)',
+              }}
+            >
+              {state.notice}
+            </div>
+          )}
+
+          {state.view !== 'cooking' && state.view !== 'complete' && (
+            <CookingBar onReturn={handleReturnToCooking} onEnd={handleStopCooking} />
+          )}
+
           {/* Resume Interrupted Cook Banner */}
-          {state.resumeSession && state.view === 'library' && (
+          {state.resumeSession && !cooking && state.view === 'library' && (
             <div
               style={{
                 background: 'var(--accent-light)',
                 border: '1px solid var(--accent-primary)',
                 borderRadius: '0.75rem',
                 padding: '1rem 1.5rem',
-                margin: '1rem 2rem 0',
-                maxWidth: '1200px',
-                marginLeft: 'auto',
-                marginRight: 'auto',
+                margin: '1rem auto 0',
+                width: 'min(1200px, 100% - 2 * var(--page-pad))',
                 display: 'flex',
+                flexWrap: 'wrap',
                 alignItems: 'center',
                 justifyContent: 'space-between',
                 gap: '1rem',
@@ -686,6 +918,7 @@ function App() {
                 cookbook={state.selectedCookbook}
                 onSelectRecipe={handleSelectRecipe}
                 onAddRecipe={handleStartImport}
+                onDeleteCookbook={handleDeleteCookbook}
                 onBack={handleBackToLibrary}
               />
             </ErrorBoundary>
@@ -696,6 +929,8 @@ function App() {
               <RecipeDetail
                 recipe={state.selectedRecipe}
                 onStartCooking={handleStartCooking}
+                onEdit={handleEditRecipe}
+                onDelete={handleDeleteRecipe}
                 onBack={handleBackToCookbook}
               />
             </ErrorBoundary>
@@ -718,6 +953,19 @@ function App() {
                 cookbook={state.selectedCookbook}
                 onSave={handleSaveRecipe}
                 onCancel={handleCancelImport}
+              />
+            </ErrorBoundary>
+          )}
+
+          {state.view === 'editrecipe' && state.selectedCookbook && state.editingRecipe && (
+            <ErrorBoundary resetLabel="Cancel Edit" onReset={handleBackToDetail}>
+              <RecipeEditor
+                key={state.editingRecipe.id}
+                parsedRecipe={parsedFromRecipe(state.editingRecipe)}
+                savedRecipe={state.editingRecipe}
+                cookbook={state.selectedCookbook}
+                onSave={handleRecipeEdited}
+                onCancel={handleBackToDetail}
               />
             </ErrorBoundary>
           )}
@@ -768,6 +1016,8 @@ function App() {
               />
             </ErrorBoundary>
           )}
+
+          <ProbeAlarmDialog />
 
           {/* Recipe Scaler Modal */}
           {state.showScaler && state.selectedRecipe && (

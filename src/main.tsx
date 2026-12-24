@@ -3,11 +3,16 @@ import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.tsx'
 import { ErrorBoundary } from './components/common'
+import { CookWatchProvider, ProbeProvider } from './contexts'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <ErrorBoundary>
-      <App />
+      <ProbeProvider>
+        <CookWatchProvider>
+          <App />
+        </CookWatchProvider>
+      </ProbeProvider>
     </ErrorBoundary>
   </StrictMode>,
 )

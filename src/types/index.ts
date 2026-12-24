@@ -127,6 +127,16 @@ export interface CookHistory {
   notes: string;
   adjustments: string[];
   rating: number;  // 1-5
+  probe_results?: ProbeResult[];  // What the ChefIQ probes measured, if used
+}
+
+/** One probe's outcome, kept with the cook it belongs to */
+export interface ProbeResult {
+  food: string;
+  spot: string;
+  target_c: number;
+  peak_c: number;
+  minutes: number | null;  // From probe in to target reached; null if it never got there
 }
 
 // ============================================
@@ -225,6 +235,7 @@ export interface CookingSession {
   activeTimers: TimerInstance[];
   startedAt: string;
   notes: string;
+  recipe?: Recipe;  // As it was when the cook started (services/currentCook.ts)
 }
 
 // ============================================
@@ -258,6 +269,7 @@ export interface ChefOllamaContext {
     ingredients: Ingredient[];
     checked_ingredients: string[];
     safe_temp?: SafeTemp | null;
+    probe_readings: string[];
   };
   user_context: {
     times_cooked: number;
@@ -304,6 +316,77 @@ export interface UserPreferences {
   dark_mode: boolean;
   theme_mode?: 'light' | 'dark' | 'system';  // Persists the actual theme mode selection
   auto_generate_visuals: boolean;
+  temperature_unit: TemperatureUnit;
+  probes_owned: number;  // 0-4 ChefIQ probes; 0 hides probe features
+}
+
+// ============================================
+// ChefIQ Probes
+// ============================================
+// Temperatures are Celsius throughout, converted only for display.
+
+export type TemperatureUnit = 'F' | 'C';
+
+/** Probe numbers 1-4: ChefIQ sells up to four per Smart Hub */
+export type ProbeSlot = 1 | 2 | 3 | 4;
+
+export interface ProbeReading {
+  t: number;                    // ms, on the server's clock
+  foodC: number | null;         // Coldest point in the food; null = no reading
+  ambientC: number | null;      // Air around the handle (oven, grill)
+  tipsC: (number | null)[];     // Individual sensors along the probe
+}
+
+/** [time ms, food °C, ambient °C] */
+export type ProbeSample = [number, number | null, number | null];
+
+export interface ProbeDevice {
+  id: string;
+  name: string | null;          // As named in the ChefIQ app
+  slot: ProbeSlot | null;
+  battery: number | null;       // percent
+  rssi: number | null;
+  lastSeen: number | null;      // ms, on the server's clock
+  reading: ProbeReading | null;
+  history: ProbeSample[];
+}
+
+/** Something in a recipe that a probe should watch */
+export interface ProbeTask {
+  id: string;
+  food: string;                 // "whole chicken"
+  profile: string;              // Key into the food table in probePlanner
+  spot: string;                 // Where the probe goes
+  targetC: number;
+  direction: 'rise' | 'fall';   // 'fall' = waiting for something to cool
+  safeC: number | null;         // USDA minimum for this food
+  insertStep: number;           // Step index at which the probe goes in
+  doneStep: number;             // Step whose end is decided by the target
+  restStep: number | null;      // Probe stays in while the food rests here
+  ovenC: number | null;         // Oven/grill/smoker setting, checked by the ambient sensor
+  /** 'main' decides doneness; extras use spare probes */
+  role: 'main' | 'spot' | 'piece' | 'custom';
+  group: string;                // Tasks watching the same food
+  suggested: boolean;           // Target is our suggestion, not from the recipe
+}
+
+/** A task with the user's changes applied and a probe assigned */
+export interface PlannedProbe extends ProbeTask {
+  slot: ProbeSlot | null;       // null = more to watch than there are probes
+  pullC: number;                // When to take it off the heat (≤ targetC when pulling early)
+  reusedAfter: string | null;   // Food this probe was in earlier, so wash it first
+  busyUntil: number;            // Last step the probe is in this food for
+}
+
+/** The user's changes to a recipe's probe plan */
+export interface ProbePlanSettings {
+  tasks: Record<string, {
+    slot?: ProbeSlot;
+    targetC?: number;
+    pullEarly?: boolean;
+    off?: boolean;
+  }>;
+  custom: ProbeTask[];
 }
 
 // ============================================

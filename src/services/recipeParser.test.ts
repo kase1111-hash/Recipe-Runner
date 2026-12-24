@@ -256,11 +256,32 @@ describe('parseRecipeFromUrl', () => {
     mockFetch.mockReset();
   });
 
-  it('explains that the page cannot be downloaded and suggests Paste Text', async () => {
+  const page = (body: object) => ({ ok: true, json: async () => body });
+
+  it('says what to do when the kitchen server is not running', async () => {
     mockFetch.mockRejectedValue(new TypeError('Failed to fetch'));
 
     await expect(parseRecipeFromUrl('https://example.com/recipe')).rejects.toThrow(
-      /can't download recipe pages directly.*Paste Text tab/
+      /needs Recipe Runner's own server.*Paste Text tab/
     );
+  });
+
+  it("passes on the server's reason when a page can't be downloaded", async () => {
+    mockFetch.mockResolvedValue(page({ error: 'That site refused the download.' }));
+
+    await expect(parseRecipeFromUrl('https://example.com/recipe')).rejects.toThrow(
+      /That site refused the download\. .*Paste Text tab/
+    );
+  });
+
+  it('reads embedded recipe data without asking the AI', async () => {
+    const recipe = { '@type': 'Recipe', name: 'Toast', recipeIngredient: ['1 slice bread'], recipeInstructions: 'Toast the bread.' };
+    mockFetch.mockResolvedValue(page({ html: `<script type="application/ld+json">${JSON.stringify(recipe)}</script>` }));
+
+    const parsed = await parseRecipeFromUrl('https://example.com/toast?a=1&b=2');
+    expect(parsed).toMatchObject({ name: 'Toast', source: { type: 'url', url: 'https://example.com/toast?a=1&b=2' } });
+    expect(parsed.steps[0].visual_prompt).toContain('Toast the bread');
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    expect(mockFetch.mock.calls[0][0]).toBe('/api/recipe-page?url=https%3A%2F%2Fexample.com%2Ftoast%3Fa%3D1%26b%3D2');
   });
 });

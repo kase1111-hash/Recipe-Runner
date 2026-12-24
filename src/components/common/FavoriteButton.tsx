@@ -18,6 +18,12 @@ export function FavoriteButton({
   onToggle,
 }: FavoriteButtonProps) {
   const [isFavorite, setIsFavorite] = useState(initialFavorite);
+  const [lastKnown, setLastKnown] = useState(initialFavorite);
+  if (initialFavorite !== lastKnown) {
+    // Changed elsewhere, such as on another device
+    setLastKnown(initialFavorite);
+    setIsFavorite(initialFavorite);
+  }
   const [isAnimating, setIsAnimating] = useState(false);
 
   const sizes = {
