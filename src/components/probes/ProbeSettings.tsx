@@ -68,6 +68,9 @@ export function ProbeSettings() {
     feed.status === 'no-server'
       ? 'Live readings are off. Start Recipe Runner with run.bat (Windows), run.sh or "npm start" on a computer with Bluetooth.'
       : feed.status === 'connecting' ? 'Connecting…'
+      : feed.hub?.message ? feed.hub.message
+      : feed.hub?.status === 'connected' ? 'Reading your probes through the ChefIQ hub.'
+      : feed.hub ? 'Connecting to your ChefIQ hub…'
       : feed.status === 'scanning' ? 'Listening for probes.'
       : feed.message ?? (feed.status === 'off' ? 'Probe readings are turned off.' : 'Starting Bluetooth…');
 
@@ -88,7 +91,7 @@ export function ProbeSettings() {
 
       <div>
         <h3 style={heading}>Your probes</h3>
-        <p style={{ ...helpText, color: feed.status === 'scanning' ? 'var(--text-tertiary)' : 'var(--warning-text)' }}>{status}</p>
+        <p style={{ ...helpText, color: feed.status === 'scanning' && !feed.hub?.message ? 'var(--text-tertiary)' : 'var(--warning-text)' }}>{status}</p>
         <div style={{ display: 'grid', gap: '1rem' }}>
           {probes.map((probe) => {
             const live = probe.reading !== null && now - probe.reading.t < LOST_AFTER_MS;
@@ -131,9 +134,11 @@ export function ProbeSettings() {
               Not sure which is which? Hold one in your hand and see which temperature goes up.
             </ProbeNotice>
           )}
-          {probes.length === 0 && feed.status === 'scanning' && (
+          {probes.length === 0 && feed.status === 'scanning' && !feed.hub?.message && (
             <ProbeNotice level="info">
-              No probes heard yet. Take them out of the hub to wake them, and keep this computer within about 30 feet.
+              {feed.hub
+                ? 'No probes yet. Take them out of the hub to wake them.'
+                : 'No probes heard yet. Take them out of the hub to wake them, and keep the computer running Recipe Runner within about 30 feet. If it still hears nothing, run "npm run hub" there to read them through your ChefIQ hub.'}
             </ProbeNotice>
           )}
           {feed.source !== null && feed.source !== 'off' && (

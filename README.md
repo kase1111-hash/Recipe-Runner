@@ -69,13 +69,26 @@ How the probes are used:
 
 Good to know:
 
-- **The hub itself can't be read.** ChefIQ has no public interface for the hub or its cloud. The computer listens to the probes' own Bluetooth broadcasts instead. The probe format is not official, so an update from ChefIQ could break it.
-- **Nothing shows up?** Close the app and run `npm run probes`. It lists what the computer receives.
+- **Nothing shows up?** Close the app and run `npm run probes`. It lists what the computer receives. If that is only the hub, read the probes through the hub, as described below.
+- **None of this is official.** ChefIQ doesn't publish how the probes or the hub work, so an update from ChefIQ could break it.
 - **Linux** also needs `npm install dbus-next --no-save` for Bluetooth.
 - **Try it without probes:** `npm run demo` simulates two, cooking ten times faster than real ones. `npm run demo -- --demo=4` simulates four.
 - **Second batch, or moved a probe?** Put it in the next piece and it starts over by itself once the food is back in the heat. Or open **Chart and sensors** on the probe's card and tap **Use this probe again**.
 - **Not for frying oil or candy.** The probes measure food up to 212°F (100°C).
 - **Check the food by hand** if a reading looks wrong. This is a cooking aid, not a certified food safety device.
+
+#### Reading the probes through the hub
+
+If the computer can't hear the probes, it can get their readings from the hub over Wi-Fi. They travel through ChefIQ's cloud, so this needs the internet and your ChefIQ account.
+
+1. Set up the hub and probes in the ChefIQ app, and connect the hub to Wi-Fi.
+2. Download ChefIQ's Android app file (`.apk` or `.xapk`) to the computer. It holds a key that is needed to sign in. Recipe Runner only reads the file, so don't open or install it.
+3. Close Recipe Runner, run `npm run hub` in its folder, and follow the questions.
+4. Start Recipe Runner again.
+
+- **If the internet, ChefIQ or the hub's Wi-Fi fails during a cook,** the readings stop, and the app warns that it lost the probe. Keep a thermometer at hand.
+- **Your password isn't saved,** but `data/hub.json` keeps you signed in, so don't share the `data` folder. `npm run hub -- --sign-out` removes it.
+- **ChefIQ hasn't approved this,** and its terms may not allow it.
 
 ### Optional: Ollama
 

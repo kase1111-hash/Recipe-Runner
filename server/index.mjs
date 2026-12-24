@@ -109,9 +109,12 @@ server.listen(PORT, async () => {
     console.log(await QRCode.toString(phoneUrl, { type: 'terminal', small: true }));
   }
   if (options.mode === 'demo') console.log('  DEMO PROBES: the temperatures shown are made up.\n');
-  if (options.mode === 'bluetooth') {
+  if (kitchen.usesHub()) {
+    console.log('  Reading ChefIQ probes through your hub, and over Bluetooth when they are close enough.\n');
+  } else if (options.mode === 'bluetooth') {
     console.log('  Looking for ChefIQ probes over Bluetooth. Take them out of the hub to wake them up.');
-    console.log('  If none appear in the app, run "npm run probes" to see what this computer receives.\n');
+    console.log('  If none appear in the app, "npm run probes" shows what this computer receives, and');
+    console.log('  "npm run hub" reads them through the hub instead, with your ChefIQ account.\n');
   }
   console.log('  Press Ctrl+C to stop.\n');
 });

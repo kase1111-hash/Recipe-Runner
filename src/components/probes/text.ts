@@ -34,6 +34,7 @@ export function connectionOf(device: ProbeDevice | null, feed: ProbeFeed, now: n
     const battery = device.battery === null ? '' : `, battery ${device.battery}%`;
     return { ok: true, text: `Connected${battery}` };
   }
+  if (feed.hub?.message) return { ok: false, text: feed.hub.message };
   switch (feed.status) {
     case 'connecting':
       return { ok: false, text: 'Connecting…' };

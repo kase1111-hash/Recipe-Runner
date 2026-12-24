@@ -18,7 +18,7 @@ export function ProbePrep({ recipe }: { recipe: Recipe }) {
   const now = serverNow();
   // One problem with the connection affects them all, so say it once
   const connections = slots.map((slot) => connectionOf(probes.find((probe) => probe.slot === slot) ?? null, feed, now));
-  const shared = feed.status !== 'scanning' && connections.every(({ ok }) => !ok) ? connections[0].text : null;
+  const shared = (feed.status !== 'scanning' || feed.hub?.message) && connections.every(({ ok }) => !ok) ? connections[0].text : null;
 
   return (
     <Card style={{ marginBottom: '1.5rem' }}>
