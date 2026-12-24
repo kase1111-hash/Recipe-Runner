@@ -3,6 +3,7 @@
 
 import { readStored, writeStored } from '../services/storage';
 import type { Cookbook, Recipe } from '../types';
+import { moreSampleRecipes } from './moreSampleRecipes';
 
 export const sampleCookbook: Cookbook = {
   id: 'classic-american-cooking',
@@ -421,9 +422,18 @@ export const sampleRecipes: Recipe[] = [
     modified_at: new Date().toISOString(),
     cook_history: [],
   },
+  ...moreSampleRecipes,
 ];
 
-// Function to seed the database with sample data
+/** Which sample recipes this device has offered. true: the first two, before it kept a list. */
+interface OfferedSamples {
+  offered: true | string[];
+}
+
+const FIRST_SAMPLES = ['classic-roast-chicken', 'chocolate-chip-cookies'];
+const allSamples = () => sampleRecipes.map(({ id }) => id);
+
+/** Fill a new, empty library */
 export async function seedSampleData(): Promise<void> {
   // Once only: whoever deletes the samples doesn't want them back
   if (readStored('samples')) return;
@@ -432,14 +442,38 @@ export async function seedSampleData(): Promise<void> {
   // Run check + insert in one transaction so concurrent callers (StrictMode
   // double-invokes the init effect; a second tab races the same way) can't
   // both pass the count check and collide on the same primary keys
-  await db.transaction('rw', [db.cookbooks, db.recipes, db.syncBase], async () => {
+  const filled = await db.transaction('rw', [db.cookbooks, db.recipes, db.syncBase], async () => {
     // An empty library that has been synced was emptied on purpose
-    if ((await db.cookbooks.count()) > 0 || (await db.syncBase.count()) > 0) return;
+    if ((await db.cookbooks.count()) > 0 || (await db.syncBase.count()) > 0) return false;
 
     // put() is idempotent on the fixed sample ids, unlike add()
     await db.cookbooks.put(sampleCookbook);
     await db.recipes.bulkPut(sampleRecipes);
     console.log('Sample data seeded successfully');
+    return true;
   });
-  writeStored('samples', { offered: true });
+  writeStored<OfferedSamples>('samples', { offered: filled ? allSamples() : FIRST_SAMPLES });
+}
+
+/**
+ * Add the sample recipes that came with an update of the app, once. Sync first:
+ * this device may not know yet that the samples were deleted on another one.
+ */
+export async function addNewSamples(): Promise<void> {
+  const record = readStored<OfferedSamples>('samples');
+  if (!record) return;
+  const offered = Array.isArray(record.offered) ? record.offered : FIRST_SAMPLES;
+  const fresh = sampleRecipes.filter(({ id }) => !offered.includes(id));
+  if (fresh.length === 0) return;
+
+  const { db } = await import('../db');
+  await db.transaction('rw', [db.cookbooks, db.recipes, db.syncBase], async () => {
+    // Whoever deleted the cookbook doesn't want more of it
+    if (!(await db.cookbooks.get(sampleCookbook.id))) return;
+    const here = await db.recipes.bulkGet(fresh.map(({ id }) => id));
+    // Synced before but not here: deleted
+    const synced = await db.syncBase.bulkGet(fresh.map(({ id }) => `recipes/${id}`));
+    await db.recipes.bulkAdd(fresh.filter((_, i) => !here[i] && !synced[i]));
+  });
+  writeStored<OfferedSamples>('samples', { offered: allSamples() });
 }

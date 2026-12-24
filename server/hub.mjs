@@ -17,9 +17,12 @@ const ANSWER_TIMEOUT_MS = 8_000;
 const WATCHED_MS = 5_000;
 const IN_USE_MS = 20_000;
 const IDLE_MS = 120_000;
-// The hub may go on repeating the last reading of a probe it lost. Six sensors
-// that all stay exactly the same for this long are not measuring food.
-const FROZEN_MS = 5 * 60_000;
+// The hub goes on repeating the last reading of a probe it can't hear, so only
+// one with a new time counts, and the first one only if it isn't older than this
+const FRESH_MS = 60_000;
+// In case the time does move on: six sensors that all stay exactly the same for
+// this long are not measuring food
+const FROZEN_MS = 2 * 60_000;
 
 // ============================================
 // The saved sign-in: { apiKey, refreshToken, hubId }
@@ -143,8 +146,8 @@ export function startHub(store, { file, onStatus, isWatched = () => false, fetch
   let stopped = false;
   let link = null;
   let wake = () => {};
-  /** @type {Map<string, { values: string, since: number }>} */
-  const unchanged = new Map();
+  /** @type {Map<string, { values: string, since: number, takenAt?: number }>} */
+  const previous = new Map();
 
   const pause = (ms) =>
     new Promise((resolve) => {
@@ -156,12 +159,14 @@ export function startHub(store, { file, onStatus, isWatched = () => false, fetch
       };
     });
 
-  function isFrozen(probe) {
-    const values = JSON.stringify([probe.foodC, probe.ambientC, probe.tipsC]);
-    const last = unchanged.get(probe.id);
-    if (last?.values === values) return store.now() - last.since >= FROZEN_MS;
-    unchanged.set(probe.id, { values, since: store.now() });
-    return false;
+  function isOld({ id, foodC, ambientC, tipsC, takenAt }) {
+    const now = store.now();
+    const values = JSON.stringify([foodC, ambientC, tipsC]);
+    const last = previous.get(id);
+    const since = last?.values === values ? last.since : now;
+    previous.set(id, { values, since, takenAt });
+    if (takenAt !== undefined && (last ? takenAt === last.takenAt : Math.abs(now - takenAt) > FRESH_MS)) return true;
+    return now - since >= FROZEN_MS;
   }
 
   /** @returns {boolean} whether a probe is out of the hub */
@@ -174,7 +179,7 @@ export function startHub(store, { file, onStatus, isWatched = () => false, fetch
     for (const probe of probes) {
       if (!probe || probe.docked) continue;
       inUse = true;
-      if (isFrozen(probe)) continue;
+      if (isOld(probe)) continue;
       if (probe.name) store.update(probe.id, { type: 'name', name: probe.name }, { viaHub: true });
       store.update(probe.id, { ...probe, type: 'temperature' }, { viaHub: true });
     }

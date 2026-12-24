@@ -1,13 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LibraryStore } from '../../server/libraryStore.mjs';
-import { sampleCookbook, sampleRecipes, seedSampleData } from '../data/sampleCookbook';
+import { addNewSamples, sampleCookbook, sampleRecipes, seedSampleData } from '../data/sampleCookbook';
 import {
   addCookHistoryEntry, addShoppingListItems, createCookbook, createRecipe, db, deleteCookbook, deleteRecipe,
   deleteShoppingListItems, getRecipe, LIBRARY_TABLES, toggleFavorite, updateRecipe, updateShoppingListItem,
 } from '../db';
 import type { Cookbook, Recipe, ShoppingListItem } from '../types';
 import { canonical } from './libraryMerge';
-import { firstSync, serverHasVersion, startLibrarySync, syncLibrary } from './librarySync';
+import { firstSync, isUpToDate, serverHasVersion, startLibrarySync, syncLibrary } from './librarySync';
+import { writeStored } from './storage';
 
 let store: LibraryStore;
 let online: boolean;
@@ -288,6 +289,89 @@ describe('library sync', () => {
     expect([await db.cookbooks.count(), await db.recipes.count()]).toEqual([0, 0]);
     await sync('pc');
     expect([await db.cookbooks.count(), await db.recipes.count()]).toEqual([0, 0]);
+  });
+
+  describe('sample recipes that come with an update', () => {
+    const ids = async () => (await db.recipes.toCollection().primaryKeys()).sort();
+    const first = sampleRecipes.slice(0, 2);
+    const added = sampleRecipes[2].id;
+    const all = sampleRecipes.map(({ id }) => id).sort();
+    /** What an app from before the update left behind */
+    const oldRecord = () => writeStored('samples', { offered: true });
+    const opensTheUpdate = async () => {
+      serverHasVersion(store.version());
+      if (await isUpToDate()) await addNewSamples();
+      await sync();
+    };
+
+    beforeEach(async () => {
+      const stored = new Map<string, string>();
+      vi.mocked(localStorage.getItem).mockImplementation((key) => stored.get(key) ?? null);
+      vi.mocked(localStorage.setItem).mockImplementation((key, value) => void stored.set(key, value));
+      oldRecord();
+      await db.cookbooks.put(sampleCookbook);
+      await db.recipes.bulkPut(first);
+      await sync();
+      await sync('phone');
+      await on('pc');
+    });
+    afterEach(() => {
+      vi.mocked(localStorage.getItem).mockReset();
+      vi.mocked(localStorage.setItem).mockReset();
+    });
+
+    it('are added once, on every device', async () => {
+      await updateRecipe(first[0].id, { notes: 'Ours' });
+      await opensTheUpdate();
+      expect(await ids()).toEqual(all);
+      expect((await getRecipe(first[0].id))?.notes).toBe('Ours');
+      await toggleFavorite(added);
+      await sync();
+
+      oldRecord();
+      await on('phone');
+      await opensTheUpdate();
+      expect(await ids()).toEqual(all);
+      expect((await getRecipe(added))?.favorite).toBe(true);
+    });
+
+    it('stay deleted, also when another device gets the update later', async () => {
+      await opensTheUpdate();
+      await deleteRecipe(added);
+      await sync();
+      await addNewSamples();
+      expect(await ids()).not.toContain(added);
+
+      oldRecord();
+      await on('phone');
+      await opensTheUpdate();
+      expect(await ids()).toEqual(all.filter((id) => id !== added));
+      await sync('pc');
+      expect(await ids()).toEqual(all.filter((id) => id !== added));
+    });
+
+    it('do not bring back a deleted cookbook', async () => {
+      await deleteCookbook(sampleCookbook.id);
+      await sync();
+      await opensTheUpdate();
+      expect(await ids()).toEqual([]);
+
+      // The phone still has the cookbook, and finds out before it adds anything
+      oldRecord();
+      await on('phone');
+      expect(await db.cookbooks.count()).toBe(1);
+      await opensTheUpdate();
+      await sync('pc');
+      expect([await db.cookbooks.count(), await ids()]).toEqual([0, []]);
+    });
+
+    it('wait while the server cannot be reached', async () => {
+      online = false;
+      await updateRecipe(first[0].id, { notes: 'Edited offline' });
+      expect(await isUpToDate()).toBe(false);
+      online = true;
+      expect(await isUpToDate()).toBe(true);
+    });
   });
 
   it('leaves deleted cookbooks deleted', async () => {

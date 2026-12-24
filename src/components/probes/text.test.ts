@@ -17,4 +17,10 @@ describe('connectionOf', () => {
     expect(connectionOf(probe, offline, 30_000)).toEqual({ ok: true, text: 'Connected, battery 90%' });
     expect(connectionOf(null, { ...feed, hub: { status: 'connected', message: null } }, 0).text).toMatch(/Take it out of the hub/);
   });
+
+  it('says what to do when the hub stops hearing a probe', () => {
+    const connected: ProbeFeed = { ...feed, hub: { status: 'connected', message: null } };
+    expect(connectionOf(probe, connected, 90_000)).toEqual({ ok: false, text: expect.stringMatching(/register the probe with the hub again/) });
+    expect(connectionOf(probe, feed, 90_000).text).toMatch(/Take it out of the hub/);
+  });
 });

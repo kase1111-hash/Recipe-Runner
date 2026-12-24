@@ -26,9 +26,9 @@ import {
   getRecipesByCookbook,
   initializeDatabase,
 } from './db';
-import { seedSampleData } from './data/sampleCookbook';
+import { addNewSamples, seedSampleData } from './data/sampleCookbook';
 import { getCookbookInCook, getRecipeInCook } from './services/currentCook';
-import { firstSync, startLibrarySync } from './services/librarySync';
+import { firstSync, isUpToDate, startLibrarySync } from './services/librarySync';
 import { parsedFromRecipe } from './services/recipeParser';
 import { clearTimers, hasActiveTimers } from './services/storage';
 import type { Cookbook, Recipe, Ingredient, CookingSession } from './types';
@@ -373,6 +373,11 @@ function App() {
         }
       } catch {
         // Session check is best-effort
+      }
+      try {
+        if (await isUpToDate()) await addNewSamples();
+      } catch (error) {
+        console.error('New sample recipes could not be added:', error);
       }
     }
     init();

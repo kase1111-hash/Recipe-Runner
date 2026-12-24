@@ -102,12 +102,17 @@ async function chooseHub(hubs) {
 
 const fahrenheit = (value) => (value === null ? '--' : `${Math.round(value * 1.8 + 32)}°F`);
 
+/** @type {Map<string, number | undefined>} */
+const lastTaken = new Map();
+
 function describe(raw) {
   const probe = readHubProbe(raw);
   if (!probe) return 'A probe in a form Recipe Runner does not understand';
-  const where = probe.docked ? 'in the hub' : 'out of the hub';
-  return `${probe.name ?? probe.id}  ${where}  food ${fahrenheit(probe.foodC)}  around it ${fahrenheit(probe.ambientC)}  ` +
-    `sensors ${probe.tipsC.map(fahrenheit).join(' ')}  battery ${probe.battery ?? '--'}%`;
+  const repeated = probe.takenAt !== undefined && lastTaken.get(probe.id) === probe.takenAt;
+  lastTaken.set(probe.id, probe.takenAt);
+  return `${probe.name ?? probe.id}  food ${fahrenheit(probe.foodC)}  around it ${fahrenheit(probe.ambientC)}  ` +
+    `sensors ${probe.tipsC.map(fahrenheit).join(' ')}  battery ${probe.battery ?? '--'}%` +
+    (repeated ? '  (old: the hub has nothing newer from this probe)' : '');
 }
 
 async function main() {
@@ -153,7 +158,7 @@ async function main() {
     if (probes?.length > 0) {
       if (!shownDetails) {
         shownDetails = true;
-        console.log(`For troubleshooting, one probe exactly as the hub sends it:\n${JSON.stringify(probes[0])}\n`);
+        console.log(`For troubleshooting, the probes exactly as the hub sends them:\n${probes.map((probe) => JSON.stringify(probe)).join('\n')}\n`);
       }
       for (const probe of probes) console.log(describe(probe));
     }

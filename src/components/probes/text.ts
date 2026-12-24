@@ -41,6 +41,9 @@ export function connectionOf(device: ProbeDevice | null, feed: ProbeFeed, now: n
     case 'no-server':
       return { ok: false, text: 'Live readings are off. Start Recipe Runner with run.bat, run.sh or "npm start".' };
     case 'scanning':
+      if (device && feed.hub) {
+        return { ok: false, text: 'The hub has no new readings from it. Bring them closer together. If that doesn\'t help, register the probe with the hub again in the ChefIQ app.' };
+      }
       return { ok: false, text: 'Not heard yet. Take it out of the hub to wake it.' };
     default:
       return { ok: false, text: feed.message ?? (feed.status === 'off' ? 'Probe readings are turned off.' : 'Starting Bluetooth…') };

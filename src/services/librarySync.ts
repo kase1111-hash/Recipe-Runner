@@ -238,6 +238,12 @@ export function syncLibrary(): Promise<void> {
   return running;
 }
 
+/** Sync, and tell whether this device now knows what happened on the others (or has no others) */
+export async function isUpToDate(): Promise<boolean> {
+  await syncLibrary();
+  return status.state === 'synced' || (await db.syncState.count()) === 0;
+}
+
 /** Fill a new device from the server, if it answers in time */
 export async function firstSync(withinMs: number): Promise<void> {
   if ((await db.cookbooks.count()) > 0) return;
