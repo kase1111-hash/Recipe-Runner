@@ -13,8 +13,8 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { getRecipe } from '../db';
 import { useKeepAwake } from '../hooks/useKeepAwake';
+import { getRecipeInCook } from '../services/currentCook';
 import {
   analyseProbe,
   formatEta,
@@ -30,6 +30,7 @@ import {
   availableSlots,
   continuesFrom,
   EMPTY_SETTINGS,
+  movePlanSettings,
   planProbes,
   sameSpot,
   type ProbePlan,
@@ -140,6 +141,18 @@ export function useProbePlan(recipe: Recipe) {
     [recipe.id, saveSettings]
   );
   return { plan, slots, settings, save };
+}
+
+/** After a recipe's steps were moved around: its probes follow (see movePlanSettings) */
+export function useProbePlanMover() {
+  const { settingsFor, saveSettings } = useContext(PlanSettingsContext);
+  return useCallback(
+    (recipeId: string, movedSteps: Map<number, number>) => {
+      const settings = settingsFor(recipeId);
+      if (settings !== EMPTY_SETTINGS) saveSettings(recipeId, movePlanSettings(settings, movedSteps));
+    },
+    [settingsFor, saveSettings]
+  );
 }
 
 // ============================================
@@ -256,7 +269,7 @@ export function CookWatchProvider({ children }: { children: ReactNode }) {
     const stored = loadRecord();
     if (!stored) return;
     let current = true;
-    getRecipe(stored.recipeId).then(
+    getRecipeInCook(stored.recipeId).then(
       (found) => {
         if (!current || !found) return;
         setCook((active) => active ?? { recipe: found, stepIndex: stored.stepIndex });

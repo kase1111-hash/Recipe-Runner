@@ -203,8 +203,10 @@ export async function updateCookbook(id: string, updates: Partial<Cookbook>): Pr
 
 export async function deleteCookbook(id: string): Promise<void> {
   return withErrorHandling('deleteCookbook', async () => {
-    await db.transaction('rw', [db.cookbooks, db.recipes], async () => {
-      await db.recipes.where('cookbook_id').equals(id).delete();
+    await db.transaction('rw', [db.cookbooks, db.recipes, db.cookingSessions], async () => {
+      const recipeIds = await db.recipes.where('cookbook_id').equals(id).primaryKeys();
+      await db.recipes.bulkDelete(recipeIds);
+      await db.cookingSessions.bulkDelete(recipeIds);
       await db.cookbooks.delete(id);
     });
   });
@@ -300,8 +302,34 @@ export async function updateRecipe(id: string, updates: Partial<Recipe>): Promis
   });
 }
 
+/**
+ * Save an edited recipe. `changes` has only the fields that were edited, so
+ * whatever another device changed in the meantime is kept. If the recipe or
+ * its cookbook was deleted meanwhile, the edit brings it back.
+ */
+export async function saveRecipeEdit(
+  original: Recipe,
+  changes: Partial<Recipe>,
+  cookbook: Cookbook
+): Promise<Recipe> {
+  return withErrorHandling('saveRecipeEdit', async () => {
+    return await db.transaction('rw', [db.recipes, db.cookbooks], async () => {
+      const current = (await db.recipes.get(original.id)) ?? original;
+      const edited: Recipe = { ...current, ...changes, modified_at: new Date().toISOString() };
+      await db.recipes.put(edited);
+      if (!(await db.cookbooks.get(cookbook.id))) await db.cookbooks.put(cookbook);
+      return edited;
+    });
+  });
+}
+
 export async function deleteRecipe(id: string): Promise<void> {
-  await db.recipes.delete(id);
+  return withErrorHandling('deleteRecipe', async () => {
+    await db.transaction('rw', [db.recipes, db.cookingSessions], async () => {
+      await db.recipes.delete(id);
+      await db.cookingSessions.delete(id);
+    });
+  });
 }
 
 // ============================================
@@ -411,20 +439,20 @@ export async function getRecipeCountsByCourseType(
   return counts;
 }
 
+/** Returns false if the recipe doesn't exist (any more) */
 export async function addCookHistoryEntry(
   recipeId: string,
   entry: CookHistory
-): Promise<void> {
+): Promise<boolean> {
   // In one transaction, so a cook synced from another device can't get lost in between
-  await db.transaction('rw', db.recipes, async () => {
+  return await db.transaction('rw', db.recipes, async () => {
     const recipe = await db.recipes.get(recipeId);
-    if (recipe) {
-      const updatedHistory = [...recipe.cook_history, entry];
-      await db.recipes.update(recipeId, {
-        cook_history: updatedHistory,
-        modified_at: new Date().toISOString(),
-      });
-    }
+    if (!recipe) return false;
+    await db.recipes.update(recipeId, {
+      cook_history: [...recipe.cook_history, entry],
+      modified_at: new Date().toISOString(),
+    });
+    return true;
   });
 }
 

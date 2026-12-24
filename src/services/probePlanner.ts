@@ -541,6 +541,31 @@ export function withSlot(
   return { ...settings, tasks };
 }
 
+/**
+ * The user's changes to a plan, after the recipe's steps were reordered, added
+ * or removed. `moved` maps each step that is still there from its old index to
+ * its new one.
+ */
+export function movePlanSettings(settings: ProbePlanSettings, moved: Map<number, number>): ProbePlanSettings {
+  const tasks: ProbePlanSettings['tasks'] = {};
+  for (const [id, change] of Object.entries(settings.tasks)) {
+    const [, step, rest] = /^s(\d+)(-.+)$/s.exec(id) ?? [];
+    if (step === undefined) {
+      tasks[id] = change; // One of the user's own, which keeps its id
+      continue;
+    }
+    const to = moved.get(Number(step));
+    if (to !== undefined) tasks[`s${to}${rest}`] = change;
+  }
+  const custom = settings.custom.flatMap((task) => {
+    const doneStep = moved.get(task.doneStep);
+    if (doneStep === undefined) return [];
+    const insertStep = Math.min(moved.get(task.insertStep) ?? doneStep, doneStep);
+    return [{ ...task, doneStep, insertStep, restStep: task.restStep === null ? null : moved.get(task.restStep) ?? null }];
+  });
+  return { tasks, custom };
+}
+
 /** Same probe, same place as an earlier task: nothing to do but leave it in */
 export function continuesFrom(probe: PlannedProbe, plan: ProbePlan): PlannedProbe | null {
   const index = plan.probes.indexOf(probe);

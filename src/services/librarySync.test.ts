@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LibraryStore } from '../../server/libraryStore.mjs';
-import { sampleRecipes } from '../data/sampleCookbook';
+import { sampleCookbook, sampleRecipes, seedSampleData } from '../data/sampleCookbook';
 import {
   addCookHistoryEntry, addShoppingListItems, createCookbook, createRecipe, db, deleteCookbook, deleteRecipe,
   deleteShoppingListItems, getRecipe, LIBRARY_TABLES, toggleFavorite, updateRecipe, updateShoppingListItem,
@@ -212,7 +212,7 @@ describe('library sync', () => {
     for (let step = 0; step < 120; step++) {
       await on(names[random(3)]);
       const id = 'abcdef'[random(6)];
-      const act = random(10);
+      const act = random(12);
       if (act === 0 && id !== 'a') await db.recipes.put(recipe(id, { notes: `new ${step}`, modified_at: new Date().toISOString() }));
       else if (act === 1) await updateRecipe(id, { notes: `edit ${step}` });
       else if (act === 2 && (await getRecipe('a'))) {
@@ -222,7 +222,11 @@ describe('library sync', () => {
       else if (act === 4) await toggleFavorite(id);
       else if (act === 5) await addShoppingListItems([item(id)]);
       else if (act === 6) await deleteShoppingListItems([id]);
-      else if (act === 7 && random(12) === 0) {
+      else if (act === 10) await deleteCookbook('extra');
+      else if (act === 11) {
+        if (!(await db.cookbooks.get('extra'))) await createCookbook({ id: 'extra', title: 'Extra', modified_at: new Date().toISOString() } as Cookbook);
+        await db.recipes.put(recipe(`extra ${id}`, { cookbook_id: 'extra', notes: `new ${step}`, modified_at: new Date().toISOString() }));
+      } else if (act === 7 && random(12) === 0) {
         // The server restarts, sometimes without its last changes
         const entries = [...store.entries.values()].filter(() => random(8) > 0);
         store = new LibraryStore();
@@ -245,6 +249,45 @@ describe('library sync', () => {
     const shared = [...store.entries.values()].filter(({ data }) => data !== null).length;
     expect(shared).toBe((await db.cookbooks.count()) + (await db.recipes.count()) + (await db.shoppingList.count()));
     expect((await getRecipe('a'))?.cook_history.map(({ notes }) => notes).sort()).toEqual(cooks.sort());
+    // Every recipe can be found in a cookbook
+    const books = (await db.cookbooks.toArray()).map(({ id }) => id);
+    expect((await db.recipes.toArray()).filter(({ cookbook_id }) => !books.includes(cookbook_id))).toEqual([]);
+  });
+
+  it.each(['pc', 'phone'])('keeps a recipe added to a cookbook that was deleted elsewhere (%s syncs first)', async (first) => {
+    await createCookbook({ id: 'book', title: 'Ours' } as Cookbook);
+    await createRecipe(recipe('soup'));
+    await sync();
+    await sync('phone');
+    await createRecipe(recipe('stew'));
+    await on('pc');
+    await deleteCookbook('book');
+
+    for (const name of [first, 'phone', 'pc', 'phone']) await sync(name);
+    for (const name of ['phone', 'pc']) {
+      await sync(name);
+      expect((await db.recipes.toArray()).map(({ id }) => id)).toEqual(['stew']);
+      expect((await db.cookbooks.toArray()).map(({ title }) => title)).toEqual(['Ours']);
+    }
+  });
+
+  it('does not bring back deleted samples', async () => {
+    await seedSampleData();
+    await sync();
+    await deleteCookbook(sampleCookbook.id);
+    await sync();
+    // Everything was deleted: the next start doesn't fill the library again
+    await seedSampleData();
+    expect(await db.cookbooks.count()).toBe(0);
+
+    // A new phone that couldn't reach the computer at first
+    await on('phone');
+    await seedSampleData();
+    expect(await db.recipes.count()).toBe(sampleRecipes.length);
+    await sync();
+    expect([await db.cookbooks.count(), await db.recipes.count()]).toEqual([0, 0]);
+    await sync('pc');
+    expect([await db.cookbooks.count(), await db.recipes.count()]).toEqual([0, 0]);
   });
 
   it('leaves deleted cookbooks deleted', async () => {

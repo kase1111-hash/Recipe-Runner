@@ -2,7 +2,7 @@
 // Phase 5 Feature - View recipe with cook history
 
 import { useState } from 'react';
-import { Button, Card, DifficultyBadge, ShareButton } from '../common';
+import { Button, Card, DifficultyBadge, PageActions, ShareButton } from '../common';
 import { exportRecipe, downloadAsFile, copyToClipboard } from '../../services/export';
 import { addRecipeToShoppingList } from '../../services/shoppingList';
 import { useProbes } from '../../contexts';
@@ -13,6 +13,8 @@ import { CourseTypeLabels } from '../../types';
 interface RecipeDetailProps {
   recipe: Recipe;
   onStartCooking: () => void;
+  onEdit: () => void;
+  onDelete: () => void;
   onBack: () => void;
 }
 
@@ -24,7 +26,7 @@ interface Feedback {
   isError: boolean;
 }
 
-export function RecipeDetail({ recipe, onStartCooking, onBack }: RecipeDetailProps) {
+export function RecipeDetail({ recipe, onStartCooking, onEdit, onDelete, onBack }: RecipeDetailProps) {
   const { unit } = useProbes();
   const [activeTab, setActiveTab] = useState<Tab>('overview');
   const [showExport, setShowExport] = useState(false);
@@ -82,9 +84,7 @@ export function RecipeDetail({ recipe, onStartCooking, onBack }: RecipeDetailPro
   return (
     <div style={{ padding: 'var(--page-pad)', maxWidth: '900px', margin: '0 auto' }}>
       <header style={{ marginBottom: '1.5rem' }}>
-        <Button variant="ghost" onClick={onBack} style={{ marginBottom: '1rem' }}>
-          ← Back
-        </Button>
+        <PageActions backLabel="← Back" onBack={onBack} thing="recipe" onEdit={onEdit} onDelete={onDelete} />
 
         <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'flex-start', gap: '1.25rem' }}>
           <div style={{ flex: '1 1 18rem', minWidth: 0 }}>

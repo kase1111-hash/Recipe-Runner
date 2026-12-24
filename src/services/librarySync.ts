@@ -101,7 +101,8 @@ function collectChanges(): Promise<Request> {
         if (bases.get(key)?.json !== json) add(key, row, json);
       }
     }
-    for (const { key, json } of bases.values()) {
+    // Backwards, so recipes go before the cookbook they were in
+    for (const { key, json } of [...bases.values()].reverse()) {
       if (json !== 'null' && !here.has(key)) add(key, null, 'null');
     }
     return { epoch: state?.epoch ?? null, since: state?.rev ?? 0, changes };
@@ -125,6 +126,13 @@ async function send(request: Request): Promise<Answer> {
   }
 }
 
+/** The cookbooks this device deleted, as they were. Now the server knows too. */
+async function acceptedDeletions(accepted: Answer['accepted'], sent: Map<string, LibraryRow | null>): Promise<LibraryRow[]> {
+  const keys = accepted.map(({ key }) => key).filter((key) => key.startsWith('cookbooks/') && sent.get(key) === null);
+  const bases = await db.syncBase.bulkGet(keys);
+  return bases.flatMap((base) => (base && base.json !== 'null' ? [JSON.parse(base.json)] : []));
+}
+
 function applyAnswer(request: Request, answer: Answer): Promise<void> {
   return db.transaction('rw', syncTables(), async () => {
     const state = await db.syncState.get('library');
@@ -133,6 +141,7 @@ function applyAnswer(request: Request, answer: Answer): Promise<void> {
 
     const sent = new Map(request.changes.map(({ key, data }) => [key, data]));
     const newBases: SyncBase[] = answer.accepted.map(({ key, rev }) => ({ key, rev, json: canonical(sent.get(key) ?? null) }));
+    const deletedCookbooks = await acceptedDeletions(answer.accepted, sent);
 
     for (const table of libraryTables()) {
       const news = answer.changes.filter(({ key }) => parseKey(key)?.table === table.name);
@@ -153,10 +162,21 @@ function applyAnswer(request: Request, answer: Answer): Promise<void> {
         const merged = mergeRows(table.name as LibraryTable, base ? JSON.parse(base.json) : null, mine, data);
         if (canonical(merged) === canonical(mine)) return;
         if (merged) put.push(merged);
-        else remove.push(ids[i]);
+        else {
+          remove.push(ids[i]);
+          if (mine && table.name === 'cookbooks') deletedCookbooks.push(mine);
+        }
       });
       if (put.length > 0) await table.bulkPut(put);
       if (remove.length > 0) await table.bulkDelete(remove);
+    }
+
+    // A recipe that was added or edited while its cookbook was deleted elsewhere
+    // has survived. Without a cookbook nobody would ever find it.
+    for (const cookbook of deletedCookbooks) {
+      if ((await db.recipes.where('cookbook_id').equals(cookbook.id).count()) > 0) {
+        await db.table('cookbooks').put(cookbook);
+      }
     }
 
     if (answer.full) {

@@ -6,7 +6,7 @@ import { CookingBar } from '../components/step/CookingBar';
 import { StepExecutor } from '../components/step/StepExecutor';
 import { sampleRecipes } from '../data/sampleCookbook';
 import * as db from '../db';
-import type { Recipe } from '../types';
+import type { CookingSession, Recipe } from '../types';
 import { CookWatchProvider, useCookWatch, useCookWatchActions } from './CookWatchContext';
 import { ProbeProvider } from './ProbeContext';
 
@@ -252,8 +252,13 @@ describe('cooking with probes', () => {
     expect(sound.play).toHaveBeenCalled();
   });
 
-  it('keeps watching after a reload on another screen', async () => {
-    vi.spyOn(db, 'getRecipe').mockResolvedValue(chicken);
+  it.each<[string, Recipe | undefined]>([
+    ['nothing else happened', chicken],
+    ['a step was added on another device', { ...chicken, steps: [chicken.steps[0], ...chicken.steps] }],
+    ['the recipe was deleted on another device', undefined],
+  ])('keeps watching after a reload on another screen when %s', async (_what, saved) => {
+    vi.spyOn(db, 'getRecipe').mockResolvedValue(saved);
+    vi.spyOn(db, 'getCookingSession').mockResolvedValue({ recipe: chicken } as CookingSession);
     const { unmount } = renderCook();
     receive(5, 6);
     click('Probe 1 is in');

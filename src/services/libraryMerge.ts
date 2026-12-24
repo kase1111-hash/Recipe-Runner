@@ -18,10 +18,16 @@ export function canonical(value: unknown): string {
 
 // Every device starts with the same sample recipes. Knowing how they started
 // shows which device changed what, even before the first sync.
-const SAMPLES = new Map<string, unknown>([
+const SAMPLES = new Map<string, object>([
   [`cookbooks/${sampleCookbook.id}`, sampleCookbook],
   ...sampleRecipes.map((recipe) => [`recipes/${recipe.id}`, recipe] as const),
 ]);
+
+/** Whether a sample recipe is still as it came. (Its dates say when this device got it.) */
+function isUntouchedSample(table: LibraryTable, row: LibraryRow): boolean {
+  const sample = SAMPLES.get(`${table}/${row.id}`);
+  return sample !== undefined && canonical({ ...row, created_at: 0, modified_at: 0 }) === canonical({ ...sample, created_at: 0, modified_at: 0 });
+}
 
 /** Cooks are only ever added, so both devices' cooks are kept */
 function allCooks(mine: unknown, theirs: unknown): unknown[] {
@@ -41,6 +47,9 @@ export function mergeRows(
   mine: LibraryRow | null,
   theirs: LibraryRow | null
 ): LibraryRow | null {
+  // Samples deleted from the library don't come back with every new phone
+  if (!base && mine && !theirs && isUntouchedSample(table, mine)) return null;
+
   const before = canonical(base);
   if (canonical(mine) === before) return theirs;
   if (canonical(theirs) === before) return mine;

@@ -124,7 +124,8 @@ Every device keeps a full copy and works without the server. The kitchen server 
 
 - **What to send:** each device remembers every record as last exchanged (`syncBase`). Whatever differs from that was changed on it.
 - **No overwriting:** the server refuses a change based on an old version and returns the current record. The device merges the two and tries again.
-- **Merging** is field by field: a field changed on one device is kept, the later edit wins if both changed it, and cooks from both are kept. An edited recipe survives a deletion elsewhere; a shopping item doesn't.
+- **Merging** is field by field: a field changed on one device is kept, the later edit wins if both changed it, and cooks from both are kept. An edited recipe survives a deletion elsewhere, together with its cookbook; a shopping item doesn't.
+- **A cook in progress** keeps its own copy of the recipe (in `cookingSessions`), so edits and deletions don't reach it.
 - **After every server start** the devices compare everything once. That repairs what a lost file, a restored backup or a new computer left behind.
 
 #### 1.3 Cookbook Operations
@@ -136,7 +137,8 @@ Every device keeps a full copy and works without the server. The kitchen server 
 | Clone cookbook | Duplicate with new ID for modification |
 | Export cookbook | JSON or PDF export |
 | Archive cookbook | Soft delete, recoverable |
-| Delete cookbook | Hard delete with confirmation |
+| Edit cookbook | Name, description, category and author |
+| Delete cookbook | Hard delete with confirmation, recipes included |
 
 ---
 

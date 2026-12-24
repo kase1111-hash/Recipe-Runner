@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { Card, Button } from '../common';
 import { GeneralSettings } from '../settings/GeneralSettings';
 import { GlobalSearch } from '../search/GlobalSearch';
-import { NewCookbookModal } from './NewCookbookModal';
+import { CookbookModal } from './CookbookModal';
 import { ThemeToggle } from '../../contexts';
 import { getAllCookbooks, getShoppingListCount } from '../../db';
 import { useLibraryVersion } from '../../hooks/useLibraryVersion';
@@ -260,9 +260,9 @@ export function CookbookLibrary({
       )}
 
       {showNewCookbook && (
-        <NewCookbookModal
+        <CookbookModal
           onClose={() => setShowNewCookbook(false)}
-          onCreated={(cookbook) => {
+          onSaved={(cookbook) => {
             setShowNewCookbook(false);
             // Open it straight away — the next thing to do is add recipes
             onSelectCookbook(cookbook);

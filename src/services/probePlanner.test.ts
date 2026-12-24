@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Ingredient, ProbePlanSettings, ProbeSlot, Recipe, Step } from '../types';
-import { availableSlots, continuesFrom, planProbes, withSlot } from './probePlanner';
+import { availableSlots, continuesFrom, movePlanSettings, planProbes, withSlot } from './probePlanner';
 import { cToF } from './temperature';
 
 type StepInput = string | (Partial<Step> & { instruction: string });
@@ -296,6 +296,22 @@ describe('planProbes', () => {
     const before = plan(roastChicken);
     const settings = withSlot({ tasks: {}, custom: [] }, before, before.probes[0].id, 2);
     expect(plan(roastChicken, [1, 2], settings).probes.map((probe) => probe.slot)).toEqual([2, 1]);
+  });
+
+  it("keeps the user's changes when the recipe's steps move", () => {
+    const [thigh] = plan(roastChicken).probes;
+    const mine = { ...thigh, id: 'custom-1', food: 'potatoes', group: 'custom-1', role: 'custom' as const };
+    const settings = { tasks: { [thigh.id]: { targetC: 80 }, 'custom-1': { slot: 2 as const } }, custom: [mine] };
+    const longer = { ...roastChicken, steps: [{ ...roastChicken.steps[0], instruction: 'Salt it.' }, ...roastChicken.steps].map((step, index) => ({ ...step, index })) };
+    const moved = movePlanSettings(settings, new Map(roastChicken.steps.map((_, i) => [i, i + 1])));
+    const { probes } = plan(longer, [1, 2], moved);
+    expect(probes.map(({ food, doneStep, targetC }) => [food, doneStep, targetC])).toEqual([
+      ['whole chicken', thigh.doneStep + 1, 80],
+      ['potatoes', thigh.doneStep + 1, thigh.targetC],
+    ]);
+
+    // The step they were for is gone
+    expect(movePlanSettings(settings, new Map())).toEqual({ tasks: { 'custom-1': { slot: 2 } }, custom: [] });
   });
 
   it('never moves a probe that is already in the food', () => {

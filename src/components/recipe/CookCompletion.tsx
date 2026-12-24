@@ -59,9 +59,8 @@ export function CookCompletion({
       };
 
       // Save to database
-      await addCookHistoryEntry(recipe.id, entry);
-
-      setSaved(true);
+      if (await addCookHistoryEntry(recipe.id, entry)) setSaved(true);
+      else setSaveError('This recipe has been deleted, so there is nowhere to save this cook. Tap Skip to leave.');
     } catch (error) {
       console.error('Failed to save cook history:', error);
       // Stay on the form so the rating and notes aren't lost — the user can

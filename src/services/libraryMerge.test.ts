@@ -49,6 +49,15 @@ describe('mergeRows', () => {
     expect(mergeRows('shoppingList', item, { ...item, checked: true }, null)).toBeNull();
   });
 
+  it('does not bring back deleted samples from a new phone, unless they were used', () => {
+    const sample = sampleRecipes[0] as unknown as LibraryRow;
+    expect(mergeRows('recipes', null, { ...sample, created_at: at(9), modified_at: at(9) }, null)).toBeNull();
+    const used = { ...sample, cook_history: [cook(2)] };
+    expect(mergeRows('recipes', null, used, null)).toEqual(used);
+    // A phone that has none yet gets them
+    expect(mergeRows('recipes', null, null, sample)).toEqual(sample);
+  });
+
   it('does not let the untouched samples of a new phone undo months of use', () => {
     const sample = sampleRecipes[0] as unknown as LibraryRow;
     const used = { ...sample, favorite: true, notes: 'Our favourite', cook_history: [cook(2)], created_at: at(1), modified_at: at(2) };

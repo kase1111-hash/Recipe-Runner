@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { Card, Button, DifficultyBadge, FavoriteButton } from '../common';
+import { Card, Button, DifficultyBadge, FavoriteButton, PageActions } from '../common';
+import { CookbookModal } from '../cookbook/CookbookModal';
 import { useShortcut } from '../../contexts';
 import { getRecipesByCookbook, getRecipeCountsByCourseType } from '../../db';
 import { useLibraryVersion } from '../../hooks/useLibraryVersion';
@@ -10,6 +11,7 @@ interface RecipeListProps {
   cookbook: Cookbook;
   onSelectRecipe: (recipe: Recipe) => void;
   onAddRecipe: () => void;
+  onDeleteCookbook: () => void;
   onBack: () => void;
 }
 
@@ -18,7 +20,7 @@ type SortOption = 'name' | 'difficulty' | 'time' | 'recent';
 
 const RECIPES_PER_PAGE = 50;
 
-export function RecipeList({ cookbook, onSelectRecipe, onAddRecipe, onBack }: RecipeListProps) {
+export function RecipeList({ cookbook, onSelectRecipe, onAddRecipe, onDeleteCookbook, onBack }: RecipeListProps) {
   const [recipes, setRecipes] = useState<Recipe[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
@@ -27,6 +29,7 @@ export function RecipeList({ cookbook, onSelectRecipe, onAddRecipe, onBack }: Re
   const [courseTypeFilter, setCourseTypeFilter] = useState<CourseType | 'all' | 'uncategorized'>('all');
   const [courseTypeCounts, setCourseTypeCounts] = useState<Record<string, number>>({});
   const [displayCount, setDisplayCount] = useState(RECIPES_PER_PAGE);
+  const [editing, setEditing] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
   // '/' focuses the search box
@@ -173,9 +176,13 @@ export function RecipeList({ cookbook, onSelectRecipe, onAddRecipe, onBack }: Re
   return (
     <div style={{ padding: 'var(--page-pad)', maxWidth: '1200px', margin: '0 auto' }}>
       <header style={{ marginBottom: '1.5rem' }}>
-        <Button variant="ghost" onClick={onBack} style={{ marginBottom: '1rem' }}>
-          ← Back to Library
-        </Button>
+        <PageActions
+          backLabel="← Library"
+          onBack={onBack}
+          thing="cookbook"
+          onEdit={() => setEditing(true)}
+          onDelete={onDeleteCookbook}
+        />
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '1rem', justifyContent: 'space-between', alignItems: 'flex-start' }}>
           <div>
             <h1
@@ -196,6 +203,10 @@ export function RecipeList({ cookbook, onSelectRecipe, onAddRecipe, onBack }: Re
           <Button onClick={onAddRecipe}>+ Import Recipe</Button>
         </div>
       </header>
+
+      {editing && (
+        <CookbookModal cookbook={cookbook} onSaved={() => setEditing(false)} onClose={() => setEditing(false)} />
+      )}
 
       {/* Search and Filters */}
       {recipes.length > 0 && (

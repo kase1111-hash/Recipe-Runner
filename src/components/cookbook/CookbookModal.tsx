@@ -2,11 +2,13 @@ import { useState } from 'react';
 import { v4 as uuidv4 } from 'uuid';
 import { Card, Button } from '../common';
 import { useEscapeToClose } from '../../contexts';
-import { createCookbook } from '../../db';
+import { createCookbook, updateCookbook } from '../../db';
 import type { Cookbook, RecipeCategory } from '../../types';
 
-interface NewCookbookModalProps {
-  onCreated: (cookbook: Cookbook) => void;
+interface CookbookModalProps {
+  /** The cookbook to edit; without one, a new cookbook is made */
+  cookbook?: Cookbook;
+  onSaved: (cookbook: Cookbook) => void;
   onClose: () => void;
 }
 
@@ -37,11 +39,13 @@ const labelStyle: React.CSSProperties = {
   color: 'var(--text-secondary)',
 };
 
-export function NewCookbookModal({ onCreated, onClose }: NewCookbookModalProps) {
-  const [title, setTitle] = useState('');
-  const [description, setDescription] = useState('');
-  const [author, setAuthor] = useState('');
-  const [category, setCategory] = useState<RecipeCategory>('cooking');
+export function CookbookModal({ cookbook, onSaved, onClose }: CookbookModalProps) {
+  // As it was when opened, whatever arrives from other devices meanwhile
+  const [original] = useState(cookbook);
+  const [title, setTitle] = useState(original?.title ?? '');
+  const [description, setDescription] = useState(original?.description ?? '');
+  const [author, setAuthor] = useState(original?.author ?? '');
+  const [category, setCategory] = useState<RecipeCategory>(original?.category ?? 'cooking');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -57,24 +61,25 @@ export function NewCookbookModal({ onCreated, onClose }: NewCookbookModalProps) 
 
     setSaving(true);
     setError(null);
-    const now = new Date().toISOString();
-    const cookbook: Cookbook = {
-      id: uuidv4(),
-      title: trimmedTitle,
-      description: description.trim(),
-      author: author.trim(),
-      category,
-      bookshelf_id: null,
-      created_at: now,
-      modified_at: now,
-    };
+    const fields = { title: trimmedTitle, description: description.trim(), author: author.trim(), category };
 
     try {
-      await createCookbook(cookbook);
-      onCreated(cookbook);
+      if (original) {
+        // Only what was edited, so changes from another device are kept
+        const changes = Object.fromEntries(
+          Object.entries(fields).filter(([name, value]) => value !== original[name as keyof typeof fields])
+        );
+        if (Object.keys(changes).length > 0) await updateCookbook(original.id, changes);
+        onSaved({ ...original, ...fields });
+      } else {
+        const now = new Date().toISOString();
+        const created: Cookbook = { id: uuidv4(), ...fields, bookshelf_id: null, created_at: now, modified_at: now };
+        await createCookbook(created);
+        onSaved(created);
+      }
     } catch (err) {
-      console.error('Failed to create cookbook:', err);
-      setError('Could not create the cookbook. Please try again.');
+      console.error('Failed to save cookbook:', err);
+      setError('Could not save the cookbook. Please try again.');
       setSaving(false);
     }
   }
@@ -83,7 +88,7 @@ export function NewCookbookModal({ onCreated, onClose }: NewCookbookModalProps) 
     <div
       role="dialog"
       aria-modal="true"
-      aria-labelledby="new-cookbook-title"
+      aria-labelledby="cookbook-modal-title"
       style={{
         position: 'fixed',
         inset: 0,
@@ -100,8 +105,8 @@ export function NewCookbookModal({ onCreated, onClose }: NewCookbookModalProps) 
         style={{ width: '100%', maxWidth: '500px', padding: '1.5rem' }}
         onClick={(e) => e.stopPropagation()}
       >
-        <h3 id="new-cookbook-title" style={{ margin: '0 0 1rem', color: 'var(--text-primary)' }}>
-          New Cookbook
+        <h3 id="cookbook-modal-title" style={{ margin: '0 0 1rem', color: 'var(--text-primary)' }}>
+          {original ? 'Edit Cookbook' : 'New Cookbook'}
         </h3>
         <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
           <div>
@@ -176,7 +181,7 @@ export function NewCookbookModal({ onCreated, onClose }: NewCookbookModalProps) 
               Cancel
             </Button>
             <Button type="submit" disabled={saving}>
-              {saving ? 'Creating…' : 'Create Cookbook'}
+              {saving ? 'Saving…' : original ? 'Save Changes' : 'Create Cookbook'}
             </Button>
           </div>
         </form>

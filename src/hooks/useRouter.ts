@@ -3,7 +3,9 @@
 
 import { useCallback, useEffect, useRef } from 'react';
 import { getCookbook, getCookingSession, getRecipesByCookbook } from '../db';
+import { getCookbookInCook, getRecipeInCook } from '../services/currentCook';
 import type { Cookbook, Recipe } from '../types';
+import { confirmLeaving } from './useUnsavedChanges';
 
 // ============================================
 // Types
@@ -16,6 +18,7 @@ type AppView =
   | 'detail'
   | 'import'
   | 'edit'
+  | 'editrecipe'
   | 'groceries'
   | 'miseenplace'
   | 'cooking'
@@ -54,6 +57,7 @@ const COOKING_FLOW_SEGMENTS: Partial<Record<AppView, string>> = {
   miseenplace: 'prep',
   cooking: 'cooking',
   complete: 'complete',
+  editrecipe: 'edit',
 };
 
 const SEGMENT_TO_VIEW: Record<string, AppView> = {
@@ -83,6 +87,7 @@ function getPathFromState(state: RouterState): string {
     case 'miseenplace':
     case 'cooking':
     case 'complete':
+    case 'editrecipe':
       if (state.selectedCookbook && state.selectedRecipe) {
         const base = `/cookbook/${state.selectedCookbook.id}/${state.selectedRecipe.id}`;
         const segment = COOKING_FLOW_SEGMENTS[state.view];
@@ -222,6 +227,25 @@ async function resolveRoute(
     return { path: detailPath, actions: [{ type: 'NAVIGATE', view: 'detail' }] };
   }
 
+  // Phones reload pages they had in the background, often mid-cook with a
+  // probe in the oven. Go straight back to the step.
+  if (!current && route.recipeId && route.view === 'cooking') {
+    const session = await getCookingSession(route.recipeId);
+    const recipe = await getRecipeInCook(route.recipeId);
+    if (session && recipe && Date.now() - Date.parse(session.startedAt) < RESUMABLE_MS) {
+      return {
+        path: `${cookbookPath}/${recipe.id}/cooking`,
+        actions: [{
+          type: 'RESUME_COOKING',
+          recipe,
+          cookbook: await getCookbookInCook(recipe),
+          stepIndex: session.currentStepIndex,
+          checkedIngredients: session.checkedIngredients,
+        }],
+      };
+    }
+  }
+
   const cookbook = await getCookbook(route.cookbookId);
   if (!cookbook) return { path: '/', actions: [{ type: 'BACK_TO_LIBRARY' }] };
   const selectCookbook: RouterAction = { type: 'SELECT_COOKBOOK', cookbook };
@@ -230,23 +254,6 @@ async function resolveRoute(
     const recipes = await getRecipesByCookbook(cookbook.id);
     const recipe = recipes.find((r: Recipe) => r.id === route.recipeId);
     if (recipe) {
-      // Phones reload pages they had in the background, often mid-cook with a
-      // probe in the oven. Go straight back to the step.
-      if (!current && route.view === 'cooking') {
-        const session = await getCookingSession(recipe.id);
-        if (session && Date.now() - Date.parse(session.startedAt) < RESUMABLE_MS) {
-          return {
-            path: `${cookbookPath}/${recipe.id}/cooking`,
-            actions: [{
-              type: 'RESUME_COOKING',
-              recipe,
-              cookbook,
-              stepIndex: session.currentStepIndex,
-              checkedIngredients: session.checkedIngredients,
-            }],
-          };
-        }
-      }
       // Other cooking-flow phases are session state that can't be restored cold
       // (the grocery gate would be skipped), so they land on the detail
       return {
@@ -286,10 +293,13 @@ export function useRouter(state: RouterState, dispatch: RouterDispatch): void {
     if (!hydratedRef.current) return;
 
     const path = getPathFromState(state);
-    if (path !== prevPathRef.current) {
-      prevPathRef.current = path;
-      window.history.pushState(null, '', path);
-    }
+    if (path === prevPathRef.current) return;
+    const leftEditor = prevPathRef.current === `${path}/edit`;
+    prevPathRef.current = path;
+    // The recipe page is right behind its editor. A second copy of it would
+    // make the next Back seem to do nothing.
+    if (leftEditor) window.history.back();
+    else window.history.pushState(null, '', path);
   }, [state]);
 
   // Apply a resolved route: fix up the address bar first (replace, never
@@ -311,6 +321,13 @@ export function useRouter(state: RouterState, dispatch: RouterDispatch): void {
     let latestPop = 0;
 
     async function handlePopState() {
+      if (!confirmLeaving()) {
+        // The browser has gone back already: undo that
+        const path = getPathFromState(stateRef.current);
+        prevPathRef.current = path;
+        window.history.pushState(null, '', path);
+        return;
+      }
       const popId = ++latestPop;
       // What the address bar shows right now — the push effect must not
       // re-push it while the route resolves

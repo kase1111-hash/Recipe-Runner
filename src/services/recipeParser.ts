@@ -716,8 +716,12 @@ export function formatMinutes(minutes: number): string {
 }
 
 // ============================================
-// Create Recipe from Parsed Data
+// Between Saved Recipes and the Editor's Form
 // ============================================
+
+export function parsedFromRecipe(recipe: Recipe): ParsedRecipe {
+  return { ...recipe, confidence: 1, manual: true };
+}
 
 export function createRecipeFromParsed(
   parsed: ParsedRecipe,

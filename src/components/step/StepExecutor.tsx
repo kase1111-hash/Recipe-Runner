@@ -81,10 +81,11 @@ export function StepExecutor({
       activeTimers: [],
       startedAt: new Date().toISOString(),
       notes: '',
+      recipe,
     }).catch(() => {
       // Session save is best-effort
     });
-  }, [currentStepIndex, recipe.id, recipe.cookbook_id, recipe.steps.length, checkedIngredients]);
+  }, [currentStepIndex, recipe, checkedIngredients]);
 
   useEffect(() => {
     onStepChange?.(currentStepIndex);
@@ -312,9 +313,11 @@ export function StepExecutor({
                   <div style={{ fontWeight: 600, color: 'var(--success-text)' }}>
                     Safe Internal Temperature: {recipe.safe_temp.value}{recipe.safe_temp.unit}
                   </div>
-                  <div style={{ fontSize: '0.875rem', color: 'var(--success-text)' }}>
-                    Measure at: {recipe.safe_temp.location}
-                  </div>
+                  {recipe.safe_temp.location && (
+                    <div style={{ fontSize: '0.875rem', color: 'var(--success-text)' }}>
+                      Measure at: {recipe.safe_temp.location}
+                    </div>
+                  )}
                 </div>
               </div>
             </Card>

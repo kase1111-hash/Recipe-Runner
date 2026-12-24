@@ -1,6 +1,7 @@
 // Sample Cookbook Data with Visual Prompts (Phase 2)
 // These visual prompts are designed for AI image generation
 
+import { readStored, writeStored } from '../services/storage';
 import type { Cookbook, Recipe } from '../types';
 
 export const sampleCookbook: Cookbook = {
@@ -424,20 +425,21 @@ export const sampleRecipes: Recipe[] = [
 
 // Function to seed the database with sample data
 export async function seedSampleData(): Promise<void> {
+  // Once only: whoever deletes the samples doesn't want them back
+  if (readStored('samples')) return;
   const { db } = await import('../db');
 
   // Run check + insert in one transaction so concurrent callers (StrictMode
   // double-invokes the init effect; a second tab races the same way) can't
   // both pass the count check and collide on the same primary keys
-  await db.transaction('rw', [db.cookbooks, db.recipes], async () => {
-    const existingCookbooks = await db.cookbooks.count();
-    if (existingCookbooks > 0) {
-      return;
-    }
+  await db.transaction('rw', [db.cookbooks, db.recipes, db.syncBase], async () => {
+    // An empty library that has been synced was emptied on purpose
+    if ((await db.cookbooks.count()) > 0 || (await db.syncBase.count()) > 0) return;
 
     // put() is idempotent on the fixed sample ids, unlike add()
     await db.cookbooks.put(sampleCookbook);
     await db.recipes.bulkPut(sampleRecipes);
     console.log('Sample data seeded successfully');
   });
+  writeStored('samples', { offered: true });
 }

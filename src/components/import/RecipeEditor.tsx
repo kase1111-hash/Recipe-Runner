@@ -9,9 +9,12 @@ import {
   stepTimingFromText,
   type ParsedRecipe,
 } from '../../services/recipeParser';
-import { createRecipe } from '../../db';
-import type { Cookbook, Ingredient, Step, DifficultyScore, CourseType } from '../../types';
-import { CourseTypeLabels } from '../../types';
+import { createRecipe, saveRecipeEdit } from '../../db';
+import { useCookWatch, useProbePlanMover, useProbes } from '../../contexts';
+import { useUnsavedChanges } from '../../hooks/useUnsavedChanges';
+import { canonical } from '../../services/libraryMerge';
+import type { Cookbook, Ingredient, Recipe, Step, DifficultyScore, CourseType, Temperature } from '../../types';
+import { CourseTypeLabels, DifficultyLabels } from '../../types';
 
 type EditorTab = 'overview' | 'ingredients' | 'steps';
 
@@ -33,13 +36,22 @@ function renumberSteps(steps: Step[]): Step[] {
   return steps.map((step, i) => (step.index === i ? step : { ...step, index: i }));
 }
 
+/** A step in the editor remembers its place in the saved recipe, if it had one */
+type DraftStep = Step & { savedIndex?: number };
+
 /** Start with at least one row of each (manual entry, or a parse that found nothing) */
 function prepareForEditing(recipe: ParsedRecipe): ParsedRecipe {
+  const steps: DraftStep[] = renumberSteps(recipe.steps).map((step, i) => ({ ...step, savedIndex: i }));
   return {
     ...recipe,
     ingredients: recipe.ingredients.length > 0 ? recipe.ingredients : [createBlankIngredient()],
-    steps: recipe.steps.length > 0 ? renumberSteps(recipe.steps) : [createBlankStep(0)],
+    steps: steps.length > 0 ? steps : [createBlankStep(0)],
   };
+}
+
+/** A temperature without a number is no temperature. (The editor holds NaN while the field is empty.) */
+function withNumber<T extends { value: number }>(temperature: T | null | undefined): T | null {
+  return temperature && Number.isFinite(temperature.value) ? temperature : null;
 }
 
 function isBlankIngredient(ing: Ingredient): boolean {
@@ -65,7 +77,7 @@ function prepareForSave(
   recipe: ParsedRecipe,
   equipmentText: string,
   tagsText: string
-): { recipe: ParsedRecipe; issues: ValidationIssue[] } {
+): { recipe: ParsedRecipe; issues: ValidationIssue[]; movedSteps: Map<number, number> } {
   const issues: ValidationIssue[] = [];
 
   const name = recipe.name.trim();
@@ -93,18 +105,26 @@ function prepareForSave(
     issues.push({ tab: 'steps', message: 'Add at least one step with instructions.' });
   }
 
-  const finalSteps = renumberSteps(steps).map((step) => ({
-    ...step,
-    title: step.title.trim() || `Step ${step.index + 1}`,
-    instruction: step.instruction.trim(),
-  }));
+  const movedSteps = new Map<number, number>();
+  const finalSteps = renumberSteps(steps).map((draft: DraftStep) => {
+    const { savedIndex, ...step } = draft;
+    if (savedIndex !== undefined) movedSteps.set(savedIndex, step.index);
+    return {
+      ...step,
+      title: step.title.trim() || `Step ${step.index + 1}`,
+      instruction: step.instruction.trim(),
+      temperature: withNumber(step.temperature),
+    };
+  });
   const sumMinutes = (list: Step[]) => list.reduce((sum, step) => sum + step.time_minutes, 0);
 
   return {
     issues,
+    movedSteps,
     recipe: {
       ...recipe,
       name,
+      safe_temp: withNumber(recipe.safe_temp),
       equipment: parseList(equipmentText),
       tags: parseList(tagsText, true),
       ingredients: ingredients.map((ing) => ({ ...ing, item: ing.item.trim() })),
@@ -118,6 +138,15 @@ function prepareForSave(
   };
 }
 
+const EDITED_FIELDS = [
+  'name', 'description', 'total_time', 'active_time', 'yield', 'safe_temp', 'equipment', 'tags',
+  'course_type', 'cuisine', 'ingredients', 'steps', 'notes',
+] as const;
+
+function changedFields(before: ParsedRecipe, after: ParsedRecipe): Partial<Recipe> {
+  const changed = EDITED_FIELDS.filter((field) => canonical(before[field]) !== canonical(after[field]));
+  return Object.fromEntries(changed.map((field) => [field, after[field]]));
+}
 
 const CUISINE_OPTIONS = [
   'American',
@@ -140,14 +169,19 @@ const CUISINE_OPTIONS = [
 
 interface RecipeEditorProps {
   parsedRecipe: ParsedRecipe;
+  /** The recipe being edited, if it was saved before. `parsedRecipe` is made from it. */
+  savedRecipe?: Recipe;
   cookbook: Cookbook;
-  onSave: () => void;
+  onSave: (recipe: Recipe) => void;
   onCancel: () => void;
 }
 
-export function RecipeEditor({ parsedRecipe, cookbook, onSave, onCancel }: RecipeEditorProps) {
+export function RecipeEditor({ parsedRecipe, savedRecipe, cookbook, onSave, onCancel }: RecipeEditorProps) {
+  const { cooking } = useCookWatch();
+  const { unit: usualUnit } = useProbes();
+  const moveProbePlan = useProbePlanMover();
   const [recipe, setRecipe] = useState<ParsedRecipe>(() => prepareForEditing(parsedRecipe));
-  const [difficulty, setDifficulty] = useState<DifficultyScore | null>(null);
+  const [difficulty, setDifficulty] = useState<DifficultyScore | null>(savedRecipe?.difficulty ?? null);
   const [saving, setSaving] = useState(false);
   const [assessingDifficulty, setAssessingDifficulty] = useState(false);
   const [activeTab, setActiveTab] = useState<EditorTab>('overview');
@@ -158,7 +192,10 @@ export function RecipeEditor({ parsedRecipe, cookbook, onSave, onCancel }: Recip
   const [dirty, setDirty] = useState(false);
   const [showValidation, setShowValidation] = useState(false);
 
+  useUnsavedChanges(dirty);
+
   const isManual = Boolean(recipe.manual);
+  const usualDegrees = usualUnit === 'C' ? '°C' : '°F';
   // Once a save has been attempted, keep the problem list current as the user fixes things
   const validationIssues = showValidation ? prepareForSave(recipe, equipmentText, tagsText).issues : [];
 
@@ -171,6 +208,7 @@ export function RecipeEditor({ parsedRecipe, cookbook, onSave, onCancel }: Recip
         tags: parseList(tagsText, true),
       });
       setDifficulty(assessed);
+      setDirty(true);
     } catch (error) {
       console.error('Failed to assess difficulty:', error);
     } finally {
@@ -179,15 +217,27 @@ export function RecipeEditor({ parsedRecipe, cookbook, onSave, onCancel }: Recip
   }
 
   async function handleSave() {
-    const { recipe: finalRecipe, issues } = prepareForSave(recipe, equipmentText, tagsText);
+    const { recipe: finalRecipe, issues, movedSteps } = prepareForSave(recipe, equipmentText, tagsText);
     if (issues.length > 0) {
       setShowValidation(true);
       setActiveTab(issues[0].tab);
+      window.scrollTo({ top: 0, behavior: 'instant' });
       return;
     }
 
     setSaving(true);
     try {
+      if (savedRecipe) {
+        const before = prepareForSave(prepareForEditing(parsedRecipe), parsedRecipe.equipment.join(', '), parsedRecipe.tags.join(', '));
+        const changes = changedFields(before.recipe, finalRecipe);
+        if (difficulty && canonical(difficulty) !== canonical(savedRecipe.difficulty)) changes.difficulty = difficulty;
+        const nothingChanged = Object.keys(changes).length === 0;
+        const saved = nothingChanged ? savedRecipe : await saveRecipeEdit(savedRecipe, changes, cookbook);
+        moveProbePlan(saved.id, movedSteps);
+        onSave(saved);
+        return;
+      }
+
       const finalDifficulty = difficulty || {
         overall: 3,
         technique: 3,
@@ -198,7 +248,7 @@ export function RecipeEditor({ parsedRecipe, cookbook, onSave, onCancel }: Recip
 
       const newRecipe = createRecipeFromParsed(finalRecipe, cookbook.id, finalDifficulty);
       await createRecipe(newRecipe);
-      onSave();
+      onSave(newRecipe);
     } catch (error) {
       console.error('Failed to save recipe:', error);
       alert('Failed to save recipe. Please try again.');
@@ -208,10 +258,11 @@ export function RecipeEditor({ parsedRecipe, cookbook, onSave, onCancel }: Recip
   }
 
   function handleCancel() {
-    // Cancelling discards the recipe entirely (it returns to the cookbook)
-    if (dirty && !window.confirm('Discard this recipe? Your changes will not be saved.')) {
-      return;
-    }
+    // Cancelling a new recipe discards it entirely (it returns to the cookbook)
+    const question = savedRecipe
+      ? 'Discard your changes? The recipe stays as it was.'
+      : 'Discard this recipe? Your changes will not be saved.';
+    if (dirty && !window.confirm(question)) return;
     onCancel();
   }
 
@@ -297,30 +348,30 @@ export function RecipeEditor({ parsedRecipe, cookbook, onSave, onCancel }: Recip
 
   return (
     <div style={{ padding: 'var(--page-pad)', maxWidth: '900px', margin: '0 auto' }}>
-      <header style={{ marginBottom: '2rem' }}>
-        <Button variant="ghost" onClick={handleCancel} disabled={saving} style={{ marginBottom: '1rem' }}>
+      <div className="editor-bar">
+        <Button variant="ghost" onClick={handleCancel} disabled={saving}>
           ← Cancel
         </Button>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-          <div>
-            <h1 style={{ fontSize: '1.75rem', fontWeight: 700, color: 'var(--text-primary)', margin: 0 }}>
-              {isManual ? 'New Recipe' : 'Review & Edit Recipe'}
-            </h1>
-            <p style={{ color: 'var(--text-tertiary)', margin: '0.25rem 0 0' }}>
-              {isManual
-                ? `Enter the recipe details, then save it to ${cookbook.title}`
-                : `Make any corrections before saving to ${cookbook.title}`}
-            </p>
-          </div>
-          <div style={{ display: 'flex', gap: '0.5rem' }}>
-            <Button variant="secondary" onClick={handleCancel} disabled={saving}>
-              Cancel
-            </Button>
-            <Button onClick={handleSave} disabled={saving}>
-              {saving ? 'Saving...' : 'Save Recipe'}
-            </Button>
-          </div>
-        </div>
+        <Button onClick={handleSave} disabled={saving}>
+          {saving ? 'Saving...' : savedRecipe ? 'Save Changes' : 'Save Recipe'}
+        </Button>
+      </div>
+      <header style={{ marginBottom: '1.5rem' }}>
+        <h1 style={{ fontSize: '1.75rem', fontWeight: 700, color: 'var(--text-primary)', margin: 0 }}>
+          {savedRecipe ? 'Edit Recipe' : isManual ? 'New Recipe' : 'Review & Edit Recipe'}
+        </h1>
+        <p style={{ color: 'var(--text-tertiary)', margin: '0.25rem 0 0' }}>
+          {savedRecipe
+            ? `${savedRecipe.name}, in ${cookbook.title}`
+            : isManual
+              ? `Enter the recipe details, then save it to ${cookbook.title}`
+              : `Make any corrections before saving to ${cookbook.title}`}
+        </p>
+        {savedRecipe && cooking?.recipe.id === savedRecipe.id && (
+          <p role="note" style={{ color: 'var(--warning-text)', margin: '0.5rem 0 0', fontSize: '0.875rem' }}>
+            You're cooking this right now. That cook stays as it is; your changes count from the next one.
+          </p>
+        )}
       </header>
 
       {/* Confidence indicator (AI imports only) */}
@@ -385,9 +436,10 @@ export function RecipeEditor({ parsedRecipe, cookbook, onSave, onCancel }: Recip
             key={tab.id}
             onClick={() => setActiveTab(tab.id)}
             style={{
-              padding: '0.75rem 1.25rem',
+              padding: '0.75rem clamp(0.375rem, 2.5vw, 1.25rem)',
               border: 'none',
               background: 'none',
+              whiteSpace: 'nowrap',
               fontWeight: 500,
               color: activeTab === tab.id ? 'var(--accent-primary)' : 'var(--text-tertiary)',
               borderBottom: activeTab === tab.id ? '2px solid var(--accent-primary)' : '2px solid transparent',
@@ -434,6 +486,7 @@ export function RecipeEditor({ parsedRecipe, cookbook, onSave, onCancel }: Recip
                   Description
                 </label>
                 <textarea
+                  className="editor-text"
                   value={recipe.description}
                   onChange={(e) => updateRecipe({ description: e.target.value })}
                   rows={2}
@@ -449,7 +502,7 @@ export function RecipeEditor({ parsedRecipe, cookbook, onSave, onCancel }: Recip
                   }}
                 />
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '1rem' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 8rem), 1fr))', gap: '1rem' }}>
                 <div>
                   <label style={{ display: 'block', fontSize: '0.875rem', fontWeight: 500, color: 'var(--text-secondary)', marginBottom: '0.25rem' }}>
                     Total Time
@@ -505,6 +558,15 @@ export function RecipeEditor({ parsedRecipe, cookbook, onSave, onCancel }: Recip
                   />
                 </div>
               </div>
+              <TemperatureFields
+                label="Safe internal temperature"
+                hint="For meat, fish and other food that has to reach a temperature. The probes use it when the steps don't name one."
+                temperature={recipe.safe_temp}
+                where={recipe.safe_temp?.location ?? ''}
+                wherePlaceholder="Where to measure"
+                usualUnit={usualDegrees}
+                onChange={(value, unit, location) => updateRecipe({ safe_temp: { value, unit, location } })}
+              />
             </div>
           </Card>
 
@@ -560,7 +622,8 @@ export function RecipeEditor({ parsedRecipe, cookbook, onSave, onCancel }: Recip
                   }}
                 >
                   <option value="">Select cuisine...</option>
-                  {CUISINE_OPTIONS.map((cuisine) => (
+                  {/* An imported recipe can have any cuisine */}
+                  {[...new Set([...CUISINE_OPTIONS, ...(recipe.cuisine ? [recipe.cuisine] : [])])].map((cuisine) => (
                     <option key={cuisine} value={cuisine}>
                       {cuisine}
                     </option>
@@ -587,13 +650,27 @@ export function RecipeEditor({ parsedRecipe, cookbook, onSave, onCancel }: Recip
                 {assessingDifficulty ? 'Assessing...' : difficulty ? 'Reassess' : 'Auto-Assess'}
               </Button>
             </div>
-            {difficulty ? (
-              <DifficultyBadge score={difficulty} showDetails />
-            ) : (
-              <p style={{ color: 'var(--text-tertiary)', fontSize: '0.875rem' }}>
-                Click "Auto-Assess" to have AI evaluate the recipe difficulty, or manually set after saving.
-              </p>
-            )}
+            <select
+              value={difficulty?.overall ?? ''}
+              onChange={(e) => {
+                const overall = Number(e.target.value);
+                setDifficulty((current) => ({
+                  ...(current ?? { technique: overall, timing: overall, ingredients: overall, equipment: overall }),
+                  overall,
+                }));
+                setDirty(true);
+              }}
+              aria-label="Difficulty"
+              style={{ ...fieldStyle, marginBottom: '0.75rem' }}
+            >
+              {!difficulty && <option value="">Choose a level, or let the AI assess it</option>}
+              {Object.entries(DifficultyLabels).map(([level, { label, description }]) => (
+                <option key={level} value={level}>
+                  {label}: {description}
+                </option>
+              ))}
+            </select>
+            {difficulty && <DifficultyBadge score={difficulty} showDetails />}
           </Card>
 
           <Card>
@@ -655,6 +732,7 @@ export function RecipeEditor({ parsedRecipe, cookbook, onSave, onCancel }: Recip
               Notes
             </h3>
             <textarea
+              className="editor-text"
               value={recipe.notes}
               onChange={(e) => updateRecipe({ notes: e.target.value })}
               rows={3}
@@ -680,7 +758,7 @@ export function RecipeEditor({ parsedRecipe, cookbook, onSave, onCancel }: Recip
             {recipe.ingredients.map((ingredient, index) => (
               <Card key={index} style={{ padding: '1rem' }}>
                 <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'flex-start' }}>
-                  <div style={{ display: 'grid', gridTemplateColumns: '80px 80px 1fr 150px', gap: '0.5rem', flex: 1 }}>
+                  <div className="editor-ingredient">
                     <input
                       type="text"
                       value={ingredient.amount}
@@ -727,7 +805,7 @@ export function RecipeEditor({ parsedRecipe, cookbook, onSave, onCancel }: Recip
                       type="text"
                       value={ingredient.prep || ''}
                       onChange={(e) => updateIngredient(index, { prep: e.target.value || null })}
-                      placeholder="Prep (optional)"
+                      placeholder="Prep, e.g. chopped"
                       style={{
                         padding: '0.5rem',
                         border: '1px solid var(--border-secondary)',
@@ -737,6 +815,14 @@ export function RecipeEditor({ parsedRecipe, cookbook, onSave, onCancel }: Recip
                         fontSize: '0.875rem',
                       }}
                     />
+                    <label className="editor-optional">
+                      <input
+                        type="checkbox"
+                        checked={ingredient.optional}
+                        onChange={(e) => updateIngredient(index, { optional: e.target.checked })}
+                      />
+                      Optional
+                    </label>
                   </div>
                   <Button
                     variant="ghost"
@@ -795,8 +881,8 @@ export function RecipeEditor({ parsedRecipe, cookbook, onSave, onCancel }: Recip
                     </Button>
                   </div>
                 </div>
-                <div style={{ display: 'grid', gap: '0.75rem' }}>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 120px 120px', gap: '0.5rem' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: '0.75rem' }}>
+                  <div className="editor-step">
                     <input
                       type="text"
                       value={step.title}
@@ -842,6 +928,7 @@ export function RecipeEditor({ parsedRecipe, cookbook, onSave, onCancel }: Recip
                     </select>
                   </div>
                   <textarea
+                    className="editor-text"
                     value={step.instruction}
                     onChange={(e) => updateStep(index, { instruction: e.target.value })}
                     placeholder="Step instructions..."
@@ -856,9 +943,19 @@ export function RecipeEditor({ parsedRecipe, cookbook, onSave, onCancel }: Recip
                       resize: 'vertical',
                     }}
                   />
+                  <TemperatureFields
+                    label="Temperature (optional)"
+                    name={`Step ${index + 1} temperature`}
+                    temperature={step.temperature}
+                    where={step.temperature?.target ?? ''}
+                    wherePlaceholder="Of what, e.g. oven"
+                    usualUnit={usualDegrees}
+                    onChange={(value, unit, target) => updateStep(index, { temperature: { value, unit, target: target || undefined } })}
+                  />
                   <div>
                     <label style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)' }}>Visual Prompt (for AI image generation)</label>
                     <textarea
+                      className="editor-text"
                       value={step.visual_prompt}
                       onChange={(e) => updateStep(index, { visual_prompt: e.target.value })}
                       placeholder="Describe what this step should look like when done correctly..."
@@ -898,6 +995,69 @@ export function RecipeEditor({ parsedRecipe, cookbook, onSave, onCancel }: Recip
           </Button>
         </div>
       )}
+    </div>
+  );
+}
+
+const fieldStyle: React.CSSProperties = {
+  width: '100%',
+  padding: '0.5rem',
+  border: '1px solid var(--border-secondary)',
+  borderRadius: '0.375rem',
+  background: 'var(--input-bg)',
+  color: 'var(--text-primary)',
+  fontSize: '0.875rem',
+};
+
+interface TemperatureFieldsProps {
+  label: string;
+  /** For screen readers, where the label alone isn't clear */
+  name?: string;
+  hint?: string;
+  temperature: Pick<Temperature, 'value' | 'unit'> | null | undefined;
+  where: string;
+  wherePlaceholder: string;
+  usualUnit: Temperature['unit'];
+  onChange: (value: number, unit: Temperature['unit'], where: string) => void;
+}
+
+function TemperatureFields({
+  label, name = label, hint, temperature, where, wherePlaceholder, usualUnit, onChange,
+}: TemperatureFieldsProps) {
+  const value = temperature?.value ?? NaN;
+  const unit = temperature?.unit ?? usualUnit;
+  return (
+    <div>
+      <div style={{ fontSize: '0.875rem', fontWeight: 500, color: 'var(--text-secondary)', marginBottom: '0.25rem' }}>{label}</div>
+      <div className="editor-temperature">
+        <input
+          type="number"
+          step="any"
+          inputMode="decimal"
+          aria-label={name}
+          value={Number.isFinite(value) ? value : ''}
+          onChange={(e) => onChange(e.target.valueAsNumber, unit, where)}
+          style={fieldStyle}
+        />
+        <select
+          aria-label={`${name}: unit`}
+          value={unit}
+          onChange={(e) => onChange(value, e.target.value as Temperature['unit'], where)}
+          style={fieldStyle}
+        >
+          <option value="°F">°F</option>
+          <option value="°C">°C</option>
+        </select>
+        <input
+          type="text"
+          aria-label={`${name}: ${wherePlaceholder.split(',')[0].toLowerCase()}`}
+          placeholder={wherePlaceholder}
+          value={where}
+          onChange={(e) => onChange(value, unit, e.target.value)}
+          style={fieldStyle}
+        />
+      </div>
+      {hint && <p style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', marginTop: '0.25rem' }}>{hint}</p>}
     </div>
   );
 }

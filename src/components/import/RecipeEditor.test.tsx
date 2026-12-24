@@ -1,11 +1,14 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import type { Cookbook, Recipe } from '../../types';
-import { createBlankRecipe, type ParsedRecipe } from '../../services/recipeParser';
+import { createBlankRecipe, parsedFromRecipe, type ParsedRecipe } from '../../services/recipeParser';
 
 const createRecipeMock = vi.fn((recipe: Recipe) => Promise.resolve(recipe.id));
 
+const saveEditMock = vi.fn((original: Recipe, changes: Partial<Recipe>) => Promise.resolve({ ...original, ...changes }));
+
 vi.mock('../../db', () => ({
+  saveRecipeEdit: (original: Recipe, changes: Partial<Recipe>) => saveEditMock(original, changes),
   createRecipe: (recipe: Recipe) => createRecipeMock(recipe),
   getPreferences: vi.fn(),
 }));
@@ -202,9 +205,71 @@ describe('RecipeEditor', () => {
     const confirmSpy = vi.spyOn(window, 'confirm');
     const { onCancel } = renderEditor();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(screen.getByRole('button', { name: '← Cancel' }));
     expect(confirmSpy).not.toHaveBeenCalled();
     expect(onCancel).toHaveBeenCalled();
     confirmSpy.mockRestore();
+  });
+});
+
+describe('RecipeEditor for a saved recipe', () => {
+  const saved: Recipe = {
+    id: 'soup', cookbook_id: 'cb-1', name: 'Tomato Soup', description: '', total_time: '30 min', active_time: '10 min', yield: '4',
+    difficulty: { overall: 2, technique: 1, timing: 2, ingredients: 1, equipment: 1 },
+    safe_temp: { value: 165, unit: '°F', location: 'centre' },
+    equipment: ['Pot (large, heavy)'], tags: ['Dinner'], cuisine: 'Andalusian', source: { type: 'original' }, notes: '',
+    ingredients: [{ item: 'tomatoes', amount: '6', unit: '', prep: null, optional: false, substitutes: ['peppers'] }],
+    steps: ['Chop.', 'Simmer.'].map((instruction, index) => ({
+      index, title: instruction, instruction, time_minutes: 5, time_display: '5 min', type: 'active', visual_prompt: '',
+      temperature: index === 1 ? { value: 200, unit: '°F', target: 'oven' } : null,
+    })),
+    created_at: '2026-01-01', modified_at: '2026-01-01', cook_history: [], favorite: true,
+  };
+
+  function edit() {
+    const onSave = vi.fn();
+    render(<RecipeEditor parsedRecipe={parsedFromRecipe(saved)} savedRecipe={saved} cookbook={cookbook} onSave={onSave} onCancel={vi.fn()} />);
+    return { onSave, tab: (name: RegExp) => fireEvent.click(screen.getByRole('button', { name })) };
+  }
+
+  async function changes(onSave: ReturnType<typeof vi.fn>) {
+    fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+    await waitFor(() => expect(onSave).toHaveBeenCalled());
+    return saveEditMock.mock.calls[0]?.[1];
+  }
+
+  beforeEach(() => saveEditMock.mockClear());
+
+  it('saves only the fields that were edited', async () => {
+    const { onSave } = edit();
+    expect(screen.getByRole('heading', { name: 'Edit Recipe' })).toBeInTheDocument();
+    expect(screen.getByDisplayValue('Andalusian')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Recipe Name'), { target: { value: 'Roast Tomato Soup' } });
+    expect(await changes(onSave)).toEqual({ name: 'Roast Tomato Soup' });
+    expect(createRecipeMock).not.toHaveBeenCalled();
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ id: 'soup', name: 'Roast Tomato Soup', favorite: true }));
+  });
+
+  it('writes nothing when nothing changed', async () => {
+    const { onSave } = edit();
+    expect(await changes(onSave)).toBeUndefined();
+    expect(onSave).toHaveBeenCalledWith(saved);
+  });
+
+  it('edits temperatures, difficulty and optional ingredients', async () => {
+    const { onSave, tab } = edit();
+    fireEvent.change(screen.getByLabelText('Safe internal temperature'), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText('Difficulty'), { target: { value: '4' } });
+    tab(/Ingredients/);
+    fireEvent.click(screen.getByLabelText('Optional'));
+    tab(/Steps/);
+    // Emptied to type another number: what it's the temperature of stays
+    fireEvent.change(screen.getByLabelText('Step 2 temperature'), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText('Step 2 temperature'), { target: { value: '225' } });
+    const { steps, ingredients, ...rest } = (await changes(onSave))!;
+    expect(rest).toEqual({ safe_temp: null, difficulty: { ...saved.difficulty, overall: 4 } });
+    expect(ingredients).toEqual([{ ...saved.ingredients[0], optional: true }]);
+    expect(steps?.map(({ temperature }) => temperature)).toEqual([null, { value: 225, unit: '°F', target: 'oven' }]);
+    expect(Object.keys(steps![0])).not.toContain('savedIndex');
   });
 });

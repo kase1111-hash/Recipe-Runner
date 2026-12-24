@@ -235,6 +235,7 @@ export interface CookingSession {
   activeTimers: TimerInstance[];
   startedAt: string;
   notes: string;
+  recipe?: Recipe;  // As it was when the cook started (services/currentCook.ts)
 }
 
 // ============================================

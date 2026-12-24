@@ -43,6 +43,7 @@ Keep the window open while you cook.
 The device must be on the same Wi-Fi. Scan the QR code shown in the window, or the one in the app under **Settings → General**. To keep it handy, add it to the home screen from the browser's share or menu button.
 
 - **One library on every device.** Recipes, cook history, bookshelves and the shopping list are shared, and changes appear on the other devices within seconds. Settings stay on each device.
+- **Deleting a recipe or cookbook removes it from every device** and can't be undone. A cook in progress goes on with the recipe as it was, also after an edit.
 - **The computer has to be on to open the app.** A page that is already open keeps working without it, and catches up once it is back.
 - **Everyone on your Wi-Fi who opens the address can see and change the library.**
 - **Backup and moving:** the shared library is in the `data` folder on the computer. Copy that folder to a new computer to bring everything along.

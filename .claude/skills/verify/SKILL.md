@@ -42,11 +42,12 @@ const browser = await chromium.launch({
 - **Probes**: "Probe plan" on the recipe page → "Get your probes ready" in prep → step 6 of the roast chicken asks for each probe ("Probe 1 is in") → live cards, then an `alertdialog` rings per probe → results on the completion screen. The simulated cook restarts at the first "is in" tap and takes about 6 minutes.
 - **Leaving mid-cook**: Exit with a probe in → a "Cooking now" bar shows on every screen, survives a reload there, and alarms and timers still ring. "Start Cooking" and "Stop cooking" ask first (`window.confirm`, so handle Playwright's `dialog` event).
 - **Syncing**: use separate browser contexts as devices. A change on one shows on the others' open screens within a second. Stop the server, change something, start it again: the devices catch up by themselves (Settings → General shows the status).
-- **Screen sizes**: check 320, 390, 820 and 1440 px wide, with `hasTouch`/`isMobile` for the first three. Nothing may be wider than the screen.
+- **Screen sizes**: check 320, 390, 820 and 1440 px wide, with `hasTouch`/`isMobile` for the first three. Nothing may be wider than the screen. Include every tab of the recipe editor.
 - **Reload mid-cook**: `/cooking` comes back at the same step with timers and probes. Opened cold without a session it goes to the recipe page.
 - **Resume**: Exit (or browser Back) from cooking and re-entering through groceries → prep resumes at the same step with grocery checks kept.
 - **New cookbook**: "+ New Cookbook" on the library opens a dialog (Name/Description/Category/Author) and opens the created cookbook.
 - **Manual recipe**: cookbook → "+ Import Recipe" → "✍️ Enter Manually" opens the editor without Ollama.
+- **Edit and delete**: ✏️ Edit and 🗑️ Delete at the top of a recipe and of a cookbook. Delete asks first (`window.confirm`), and so does leaving the editor with changes (Cancel, browser Back). Another device that has the deleted page open goes back with a notice; one that is cooking the recipe carries on, also after a reload.
 - **Share links**: Share → Copy Link gives `/shared#<payload>` (recipe packed into the fragment). Open it in a fresh browser context to verify the recipient side ("Save to my cookbook").
 - **Shopping list**: "Add to Shopping List" on recipe detail; "🛒 Shopping" button on library header; view at `/shopping`.
 - **Dark mode**: theme toggle in library header; assert computed colors, not just classes — the bug class here is hardcoded hex slipping past CSS variables.

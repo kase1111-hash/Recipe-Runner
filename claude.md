@@ -60,6 +60,7 @@ src/
 │   └── utils/                 # parseAmount, sanitize
 ├── db/index.ts                # Dexie.js database + CRUD
 ├── hooks/useRouter.ts         # URL sync (deep links, back button)
+├── hooks/useUnsavedChanges.ts # Ask before leaving an editor loses what was typed
 ├── hooks/useLibraryVersion.ts # Reload a screen's data when the library changes, here or elsewhere
 ├── contexts/                  # ThemeContext, KeyboardShortcuts, ProbeContext (live feed), CookWatchContext (alarms)
 └── types/index.ts             # All TypeScript interfaces
@@ -112,7 +113,8 @@ The app uses `useReducer` with these views:
 - `cooking` - Step-by-step execution
 - `complete` - Post-cook summary
 - `shopping` - Consolidated multi-recipe shopping list
-- `import` / `edit` - Recipe creation/editing
+- `import` / `edit` - Recipe creation
+- `editrecipe` - Editing a saved recipe (same `RecipeEditor`)
 
 ## Development Guidelines
 
@@ -157,6 +159,7 @@ Key test files:
 |---------|---------|
 | `recipeParser` | Parse recipes from PDF/URL/text using AI |
 | `recipeSchema` | Read recipes from web pages without AI |
+| `currentCook` | The recipe as it was when the cook started, whatever happens to it meanwhile |
 | `librarySync` | Keep the library the same on every device; `libraryMerge` settles double edits |
 | `probePlanner` | Assign up to 4 probes to a recipe's foods and steps |
 | `probeAnalysis` | Turn probe readings into phase, time left and warnings |

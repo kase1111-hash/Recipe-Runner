@@ -6,4 +6,5 @@ export { ProgressBar } from './ProgressBar';
 export { DifficultyBadge } from './DifficultyBadge';
 export { ShareModal, ShareButton } from './ShareModal';
 export { FavoriteButton } from './FavoriteButton';
+export { PageActions } from './PageActions';
 export { ErrorBoundary } from './ErrorBoundary';

@@ -104,6 +104,79 @@ html {
   }
 }
 
+/* Recipe editor (RecipeEditor) */
+/* Cancel and Save stay in reach on a long recipe */
+.editor-bar {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 1rem;
+  padding: 0.5rem 0;
+  background: var(--bg-secondary);
+}
+
+.editor-ingredient,
+.editor-step,
+.editor-temperature {
+  display: grid;
+  gap: 0.5rem;
+  flex: 1;
+  min-width: 0;
+}
+
+.editor-ingredient {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.editor-ingredient > :nth-child(3),
+.editor-ingredient > :nth-child(4) {
+  grid-column: 1 / -1;
+}
+
+.editor-step {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.editor-step > :first-child {
+  grid-column: 1 / -1;
+}
+
+.editor-temperature {
+  grid-template-columns: 5.5rem 4.5rem minmax(0, 1fr);
+}
+
+/* As tall as the text in it, where the browser can do that */
+.editor-text {
+  field-sizing: content;
+  min-height: 4.5rem;
+}
+
+.editor-optional {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.875rem;
+  color: var(--text-secondary);
+}
+
+@media (min-width: 700px) {
+  .editor-ingredient {
+    grid-template-columns: 5rem 5rem minmax(0, 1fr) 10rem auto;
+  }
+
+  .editor-ingredient > :nth-child(3),
+  .editor-ingredient > :nth-child(4),
+  .editor-step > :first-child {
+    grid-column: auto;
+  }
+
+  .editor-step {
+    grid-template-columns: minmax(0, 1fr) 8rem 8rem;
+  }
+}
+
 /* Cooking screen (StepExecutor) */
 /* Stays in view, except on a phone held sideways, where it would take a quarter of the screen */
 @media (min-height: 481px) {
