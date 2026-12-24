@@ -4,6 +4,8 @@
 import { useState } from 'react';
 import { Button, Card } from '../common';
 import { addCookHistoryEntry } from '../../db';
+import { useCookWatch, useProbes } from '../../contexts';
+import { probeResultText } from '../probes';
 import type { Recipe, CookHistory } from '../../types';
 
 interface CookCompletionProps {
@@ -17,6 +19,9 @@ export function CookCompletion({
   onComplete,
   onCookAgain,
 }: CookCompletionProps) {
+  const { results } = useCookWatch();
+  const { feed, unit } = useProbes();
+  const probeResults = results?.recipeId === recipe.id ? results.probes : [];
   const [rating, setRating] = useState<number>(0);
   const [notes, setNotes] = useState('');
   const [adjustments, setAdjustments] = useState<string[]>([]);
@@ -49,6 +54,8 @@ export function CookCompletion({
         notes,
         adjustments,
         rating,
+        // Pretend temperatures don't belong in the history
+        ...(probeResults.length > 0 && feed.source !== 'demo' ? { probe_results: probeResults } : {}),
       };
 
       // Save to database
@@ -81,7 +88,7 @@ export function CookCompletion({
     return (
       <div
         style={{
-          minHeight: '100vh',
+          minHeight: '100dvh',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
@@ -150,7 +157,7 @@ export function CookCompletion({
   return (
     <div
       style={{
-        minHeight: '100vh',
+        minHeight: '100dvh',
         padding: '2rem',
         background: 'var(--bg-secondary)',
       }}
@@ -196,6 +203,21 @@ export function CookCompletion({
           </div>
         </Card>
 
+        {/* What the probes measured */}
+        {probeResults.length > 0 && (
+          <Card style={{ marginBottom: '1rem', padding: '1rem' }}>
+            <div style={{ fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '0.5rem' }}>Probe results</div>
+            <ul style={{ margin: 0, padding: 0, listStyle: 'none', display: 'grid', gap: '0.25rem', fontSize: '0.875rem', color: 'var(--text-secondary)' }}>
+              {probeResults.map((result, i) => (
+                <li key={i}>{probeResultText(result, unit)}</li>
+              ))}
+            </ul>
+            <p style={{ margin: '0.5rem 0 0', fontSize: '0.75rem', color: 'var(--text-tertiary)' }}>
+              {feed.source === 'demo' ? 'From the demo, so not saved.' : 'Saved with this cook in the recipe’s history.'}
+            </p>
+          </Card>
+        )}
+
         {/* Rating */}
         <Card style={{ marginBottom: '1rem', padding: '1rem' }}>
           <div style={{ marginBottom: '0.5rem' }}>
@@ -205,6 +227,8 @@ export function CookCompletion({
             {[1, 2, 3, 4, 5].map((star) => (
               <button
                 key={star}
+                aria-label={`${star} star${star === 1 ? '' : 's'}`}
+                aria-pressed={rating >= star}
                 onClick={() => setRating(star)}
                 style={{
                   fontSize: '2rem',
@@ -256,6 +280,7 @@ export function CookCompletion({
                 >
                   <span style={{ fontSize: '0.875rem', color: 'var(--text-secondary)' }}>{adj}</span>
                   <button
+                    aria-label={`Remove ${adj}`}
                     onClick={() => handleRemoveAdjustment(idx)}
                     style={{
                       background: 'none',
@@ -281,6 +306,7 @@ export function CookCompletion({
               placeholder="e.g., Used olive oil instead of butter"
               style={{
                 flex: 1,
+                minWidth: 0,
                 padding: '0.5rem 0.75rem',
                 border: '1px solid var(--border-secondary)',
                 borderRadius: '0.375rem',

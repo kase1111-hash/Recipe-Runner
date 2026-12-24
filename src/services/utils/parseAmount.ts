@@ -68,6 +68,16 @@ function normalizeAmountText(text: string): string {
   return text.replace(/\u2044/g, '/').replace(/\u00a0/g, ' ').trim();
 }
 
+const FRACTION = new RegExp(`\\d+(?:\\s+|-)\\d+/\\d+|\\d+(?:\\s+|-)?${UNICODE_CLASS}|\\d+/\\d+|${UNICODE_CLASS}`, 'g');
+
+/** "1 1/2 to 2½ hours" → "1.5 to 2.5 hours", for text that is searched for plain numbers */
+export function fractionsToDecimals(text: string): string {
+  return normalizeAmountText(text).replace(FRACTION, (token) => {
+    const value = numberTokenValue(token);
+    return Number.isFinite(value) ? String(Math.round(value * 1000) / 1000) : token;
+  });
+}
+
 /** Numeric value of one token matched by NUMBER_SOURCE (NaN if it can't be evaluated) */
 function numberTokenValue(token: string): number {
   const unicodeMatch = token.match(UNICODE_TOKEN);

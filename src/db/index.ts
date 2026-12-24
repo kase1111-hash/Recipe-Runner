@@ -684,6 +684,8 @@ export const defaultPreferences: UserPreferences = {
   skill_level: 'intermediate',
   dark_mode: false,
   auto_generate_visuals: true,
+  temperature_unit: 'F',
+  probes_owned: 2,
 };
 
 function validateStoredPreferences(parsed: unknown): parsed is Partial<UserPreferences> {
@@ -701,6 +703,10 @@ function validateStoredPreferences(parsed: unknown): parsed is Partial<UserPrefe
     const validAlerts = ['sound', 'vibrate', 'both'];
     if (typeof obj.timer_alert_type !== 'string' || !validAlerts.includes(obj.timer_alert_type)) return false;
   }
+
+  // Validate probe settings if present
+  if (obj.temperature_unit !== undefined && obj.temperature_unit !== 'F' && obj.temperature_unit !== 'C') return false;
+  if (obj.probes_owned !== undefined && ![0, 1, 2, 3, 4].includes(obj.probes_owned as number)) return false;
 
   // Validate ollama_config if present
   if (obj.ollama_config !== undefined) {

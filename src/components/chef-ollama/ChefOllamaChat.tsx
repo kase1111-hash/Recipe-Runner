@@ -1,8 +1,12 @@
 import { useState, useRef, useEffect } from 'react';
 import { Button } from '../common';
+import { readingsForChef } from '../probes';
+import { useCookWatch, useProbes } from '../../contexts';
 import {
+  addAdviceToNotes,
   chatWithChef,
   executeQuickAction,
+  saveAsNewVersion,
   testOllamaConnection,
   type ChatResult,
 } from '../../services/chefOllama';
@@ -13,6 +17,7 @@ interface ChefOllamaChatProps {
   currentStepIndex: number;
   checkedIngredients: string[];
   initialMessage?: string;
+  onNotesChange: (notes: string) => void;
   onClose: () => void;
 }
 
@@ -33,6 +38,7 @@ export function ChefOllamaChat({
   currentStepIndex,
   checkedIngredients,
   initialMessage,
+  onNotesChange,
   onClose,
 }: ChefOllamaChatProps) {
   const [messages, setMessages] = useState<Message[]>([]);
@@ -40,6 +46,8 @@ export function ChefOllamaChat({
   const [loading, setLoading] = useState(false);
   const [connected, setConnected] = useState<boolean | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const { watched } = useCookWatch();
+  const { unit } = useProbes();
 
   // Check Ollama connection on mount
   useEffect(() => {
@@ -83,7 +91,8 @@ export function ChefOllamaChat({
         recipe,
         currentStepIndex,
         checkedIngredients,
-        history
+        history,
+        readingsForChef(watched, unit)
       );
 
       const assistantMessage: Message = {
@@ -116,7 +125,8 @@ export function ChefOllamaChat({
         `Currently on step ${currentStepIndex + 1}: ${stepTitle}`,
         recipe,
         currentStepIndex,
-        checkedIngredients
+        checkedIngredients,
+        readingsForChef(watched, unit)
       );
 
       const assistantMessage: Message = {
@@ -135,30 +145,22 @@ export function ChefOllamaChat({
     }
   }
 
-  function handleActionClick(actionType: string) {
-    switch (actionType) {
-      case 'update_recipe':
-        // TODO: trigger recipe update flow
-        setMessages((prev) => [
-          ...prev,
-          { role: 'assistant', content: 'Recipe update feature is not yet available. For now, you can make this change manually in the recipe editor.' },
-        ]);
-        break;
-      case 'just_this_time':
-        // Just acknowledge, no permanent change
-        setMessages((prev) => [
-          ...prev,
-          { role: 'assistant', content: 'Got it! Using this substitution just for this cook.' },
-        ]);
-        break;
-      case 'save_as_variant':
-        // TODO: create a variant recipe
-        setMessages((prev) => [
-          ...prev,
-          { role: 'assistant', content: 'Save as variant is not yet available. You can import the recipe again and make the changes in the editor.' },
-        ]);
-        break;
+  async function handleActionClick(message: Message, actionType: string) {
+    // Each piece of advice is kept once
+    setMessages((prev) => prev.map((m) => (m === message ? { ...m, actions: undefined } : m)));
+    let reply = 'Got it! Using this substitution just for this cook.';
+    try {
+      if (actionType === 'update_recipe') {
+        onNotesChange(await addAdviceToNotes(recipe.id, message.content));
+        reply = "Added to this recipe's notes. You'll find them on the recipe page.";
+      } else if (actionType === 'save_as_variant') {
+        const name = await saveAsNewVersion(recipe.id, message.content);
+        reply = `Saved as "${name}" in the same cookbook, with this advice in its notes.`;
+      }
+    } catch {
+      reply = "Sorry, that couldn't be saved. Copy the advice into the recipe's notes in the editor instead.";
     }
+    setMessages((prev) => [...prev, { role: 'assistant', content: reply }]);
   }
 
   const currentStep = recipe.steps[currentStepIndex];
@@ -169,9 +171,10 @@ export function ChefOllamaChat({
         position: 'fixed',
         top: 0,
         right: 0,
-        bottom: 0,
-        width: '400px',
-        maxWidth: '100vw',
+        // Not bottom: 0, so the phone's keyboard never covers the text field
+        height: '100dvh',
+        width: 'min(420px, 100%)',
+        paddingBottom: 'env(safe-area-inset-bottom)',
         background: 'var(--card-bg)',
         boxShadow: 'var(--card-shadow-lg)',
         display: 'flex',
@@ -182,7 +185,7 @@ export function ChefOllamaChat({
       {/* Header */}
       <header
         style={{
-          padding: '1rem',
+          padding: 'calc(0.75rem + env(safe-area-inset-top)) 1rem 0.75rem',
           borderBottom: '1px solid var(--border-primary)',
           display: 'flex',
           justifyContent: 'space-between',
@@ -204,7 +207,7 @@ export function ChefOllamaChat({
             />
           )}
         </div>
-        <Button variant="ghost" size="sm" onClick={onClose}>
+        <Button variant="ghost" size="sm" onClick={onClose} aria-label="Close Chef Ollama">
           ✕
         </Button>
       </header>
@@ -283,7 +286,7 @@ export function ChefOllamaChat({
                     key={action.type}
                     variant="secondary"
                     size="sm"
-                    onClick={() => handleActionClick(action.type)}
+                    onClick={() => handleActionClick(message, action.type)}
                   >
                     {action.label}
                   </Button>
@@ -354,6 +357,9 @@ export function ChefOllamaChat({
           disabled={loading}
           style={{
             flex: 1,
+            minWidth: 0,
+            background: 'var(--input-bg)',
+            color: 'var(--text-primary)',
             padding: '0.75rem 1rem',
             border: '1px solid var(--border-secondary)',
             borderRadius: '0.5rem',

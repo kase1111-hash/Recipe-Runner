@@ -37,9 +37,8 @@ function toWebUrl(value: string): string | null {
 }
 
 export function RecipeImport({ cookbook, onImportComplete, onCancel }: RecipeImportProps) {
-  // Paste Text is the default: the browser can't download most recipe pages,
-  // so URL import usually fails (see fetchRecipeUrl in recipeParser)
-  const [method, setMethod] = useState<ImportMethod>('text');
+  // From URL is the default: for most recipe sites it needs no AI
+  const [method, setMethod] = useState<ImportMethod>('url');
   const [url, setUrl] = useState('');
   const [text, setText] = useState('');
   const [loading, setLoading] = useState(false);
@@ -246,13 +245,13 @@ export function RecipeImport({ cookbook, onImportComplete, onCancel }: RecipeImp
   }
 
   const methodButtons: { id: ImportMethod; label: string; icon: string }[] = [
+    { id: 'url', label: 'From URL', icon: '🔗' },
     { id: 'text', label: 'Paste Text', icon: '📝' },
     { id: 'file', label: 'Upload File', icon: '📄' },
-    { id: 'url', label: 'From URL', icon: '🔗' },
   ];
 
   return (
-    <div style={{ padding: '2rem', maxWidth: '800px', margin: '0 auto' }}>
+    <div style={{ padding: 'var(--page-pad)', maxWidth: '800px', margin: '0 auto' }}>
       <header style={{ marginBottom: '2rem' }}>
         <Button variant="ghost" onClick={onCancel} style={{ marginBottom: '1rem' }}>
           ← Cancel
@@ -293,7 +292,8 @@ export function RecipeImport({ cookbook, onImportComplete, onCancel }: RecipeImp
               disabled={loading}
               style={{
                 flex: 1,
-                padding: '1rem',
+                minWidth: 0,
+                padding: '0.875rem 0.375rem',
                 border: `2px solid ${method === id ? 'var(--accent-primary)' : 'var(--border-primary)'}`,
                 borderRadius: '0.5rem',
                 background: method === id ? 'var(--accent-light)' : 'var(--card-bg)',
@@ -342,8 +342,8 @@ export function RecipeImport({ cookbook, onImportComplete, onCancel }: RecipeImp
               }}
             />
             <p style={{ fontSize: '0.875rem', color: 'var(--text-tertiary)', marginBottom: '1rem' }}>
-              Most recipe websites don't allow their pages to be downloaded from the browser, so this
-              often fails. If it does, open the recipe, copy its text, and use <strong>Paste Text</strong> instead.
+              Works with most recipe websites. If a page can't be read, copy the recipe's text and
+              use <strong>Paste Text</strong> instead.
             </p>
             <Button onClick={handleUrlImport} disabled={loading || !url.trim()}>
               {loading ? 'Importing...' : 'Import from URL'}
@@ -605,9 +605,8 @@ Instructions:
         <ul style={{ fontSize: '0.875rem', color: 'var(--success)', margin: 0, paddingLeft: '1.25rem' }}>
           <li>Include both ingredients and step-by-step instructions</li>
           <li>Specify cooking times and temperatures when available</li>
-          <li>Parsing uses your local Ollama model — without it, choose Enter Manually</li>
-          <li>The AI will generate visual prompts for each step</li>
-          <li>You can edit the parsed recipe before saving</li>
+          <li>Paste Text and Upload File use your Ollama model. Without it, choose From URL or Enter Manually</li>
+          <li>You can check and edit the recipe before saving</li>
         </ul>
       </Card>
 

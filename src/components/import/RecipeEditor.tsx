@@ -296,7 +296,7 @@ export function RecipeEditor({ parsedRecipe, cookbook, onSave, onCancel }: Recip
   ] as const;
 
   return (
-    <div style={{ padding: '2rem', maxWidth: '900px', margin: '0 auto' }}>
+    <div style={{ padding: 'var(--page-pad)', maxWidth: '900px', margin: '0 auto' }}>
       <header style={{ marginBottom: '2rem' }}>
         <Button variant="ghost" onClick={handleCancel} disabled={saving} style={{ marginBottom: '1rem' }}>
           ← Cancel

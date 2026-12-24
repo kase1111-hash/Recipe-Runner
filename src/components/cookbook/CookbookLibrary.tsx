@@ -55,12 +55,12 @@ export function CookbookLibrary({
 
   if (loading) {
     return (
-      <div style={{ padding: '2rem', maxWidth: '1200px', margin: '0 auto' }}>
+      <div style={{ padding: 'var(--page-pad)', maxWidth: '1200px', margin: '0 auto' }}>
         <div style={{ marginBottom: '2rem' }}>
           <div style={{ width: '200px', height: '2rem', background: 'var(--border-primary)', borderRadius: '0.5rem', marginBottom: '0.5rem', animation: 'pulse 1.5s ease-in-out infinite' }} />
           <div style={{ width: '250px', height: '1rem', background: 'var(--border-primary)', borderRadius: '0.25rem', animation: 'pulse 1.5s ease-in-out infinite' }} />
         </div>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: '1.5rem' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 300px), 1fr))', gap: '1.5rem' }}>
           {[1, 2, 3].map((i) => (
             <Card key={i}>
               <div style={{ display: 'flex', gap: '1rem' }}>
@@ -80,13 +80,15 @@ export function CookbookLibrary({
   }
 
   return (
-    <div style={{ padding: '2rem', maxWidth: '1200px', margin: '0 auto' }}>
+    <div style={{ padding: 'var(--page-pad)', maxWidth: '1200px', margin: '0 auto' }}>
       <header
         style={{
           display: 'flex',
+          flexWrap: 'wrap',
           justifyContent: 'space-between',
           alignItems: 'center',
-          marginBottom: '2rem',
+          gap: '1rem',
+          marginBottom: '1.5rem',
         }}
       >
         <div>
@@ -104,9 +106,9 @@ export function CookbookLibrary({
             Your personal cookbook library
           </p>
         </div>
-        <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', alignItems: 'center' }}>
           <ThemeToggle size="sm" />
-          <Button variant="ghost" onClick={() => setShowVisualSettings(true)} title="Visual Settings">
+          <Button variant="ghost" onClick={() => setShowVisualSettings(true)} title="Settings" aria-label="Settings">
             ⚙️
           </Button>
           {onOpenShopping && (
@@ -147,7 +149,7 @@ export function CookbookLibrary({
         <div
           style={{
             display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))',
+            gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 300px), 1fr))',
             gap: '1.5rem',
           }}
         >

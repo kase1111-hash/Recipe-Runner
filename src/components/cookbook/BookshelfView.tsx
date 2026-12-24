@@ -152,7 +152,7 @@ export function BookshelfView({ onSelectCookbook, onBack }: BookshelfViewProps) 
 
   if (loading) {
     return (
-      <div style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-tertiary)' }}>
+      <div style={{ padding: 'var(--page-pad)', textAlign: 'center', color: 'var(--text-tertiary)' }}>
         Loading bookshelves...
       </div>
     );
@@ -162,8 +162,8 @@ export function BookshelfView({ onSelectCookbook, onBack }: BookshelfViewProps) 
   const colorOptions = ['#6366f1', '#ef4444', '#8b5cf6', '#f59e0b', '#ec4899', '#10b981', '#3b82f6', '#6b7280'];
 
   return (
-    <div style={{ padding: '2rem', maxWidth: '1400px', margin: '0 auto' }}>
-      <header style={{ marginBottom: '2rem' }}>
+    <div style={{ padding: 'var(--page-pad)', maxWidth: '1400px', margin: '0 auto' }}>
+      <header style={{ marginBottom: '1.5rem' }}>
         <Button variant="ghost" onClick={onBack} style={{ marginBottom: '1rem' }}>
           ← Back to Library
         </Button>
@@ -378,7 +378,7 @@ export function BookshelfView({ onSelectCookbook, onBack }: BookshelfViewProps) 
                   <div
                     style={{
                       display: 'grid',
-                      gridTemplateColumns: 'repeat(auto-fill, minmax(250px, 1fr))',
+                      gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 250px), 1fr))',
                       gap: '1rem',
                     }}
                   >
@@ -450,7 +450,7 @@ export function BookshelfView({ onSelectCookbook, onBack }: BookshelfViewProps) 
               <div
                 style={{
                   display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fill, minmax(250px, 1fr))',
+                  gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 250px), 1fr))',
                   gap: '1rem',
                 }}
               >

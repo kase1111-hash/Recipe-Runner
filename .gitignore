@@ -12,6 +12,9 @@ dist
 dist-ssr
 *.local
 
+# Probe numbers remembered by the kitchen server
+/data
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

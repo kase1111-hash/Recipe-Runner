@@ -5,6 +5,7 @@ export {
   parseQuantity,
   parseLeadingQuantity,
   findQuantity,
+  fractionsToDecimals,
   formatAmount,
   formatQuantity,
 } from './parseAmount';

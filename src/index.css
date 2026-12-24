@@ -15,12 +15,23 @@
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+
+  /* Space around every page: snug on phones, roomy on a PC */
+  --page-pad: clamp(1rem, 4vw, 2rem);
+  /* Phones enlarge text in landscape by themselves; the layout already fits */
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
 }
 
 body {
   margin: 0;
-  min-width: 320px;
   min-height: 100vh;
+  min-height: 100dvh;
+  /* Notch and rounded corners in landscape */
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+  overflow-wrap: break-word;
+  -webkit-tap-highlight-color: transparent;
 }
 
 h1, h2, h3, h4, h5, h6 {
@@ -36,8 +47,11 @@ button {
   font-family: inherit;
 }
 
-input {
+input,
+select,
+textarea {
   font-family: inherit;
+  max-width: 100%;
 }
 
 /* Smooth scrolling */
@@ -45,9 +59,109 @@ html {
   scroll-behavior: smooth;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}
+
+/* Fingers, often wet or floury: nothing smaller than 44px to hit */
+@media (pointer: coarse) {
+  button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  /* iOS zooms the page into any field with smaller text, and stays there.
+     Most sizes are set inline, hence !important. */
+  input,
+  select,
+  textarea {
+    font-size: max(1rem, 16px) !important;
+    min-height: 44px;
+  }
+
+  input[type='checkbox'],
+  input[type='radio'],
+  input[type='range'] {
+    min-height: 1.5rem;
+  }
+
+  input[type='checkbox'],
+  input[type='radio'] {
+    width: 1.5rem;
+    height: 1.5rem;
+  }
+
+  summary {
+    min-height: 44px;
+    align-content: center;
+  }
+}
+
+/* Cooking screen (StepExecutor) */
+/* Stays in view, except on a phone held sideways, where it would take a quarter of the screen */
+@media (min-height: 481px) {
+  .cook-header {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+  }
+}
+
+.cook-layout {
+  display: grid;
+  gap: 1rem;
+  align-content: start;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.cook-instructions,
+.cook-live,
+.cook-extras {
+  display: grid;
+  gap: 1rem;
+  align-content: start;
+}
+
+/* Nothing in it for this step: no gap either */
+.cook-layout > div:empty {
+  display: none;
+}
+
+@media (min-width: 900px) {
+  .cook-layout {
+    column-gap: 1.5rem;
+    grid-template-columns: minmax(0, 1fr) minmax(340px, 26rem);
+    grid-template-rows: auto 1fr;
+    grid-template-areas:
+      'instructions live'
+      'extras live';
+  }
+
+  .cook-instructions { grid-area: instructions; }
+  .cook-live { grid-area: live; }
+  .cook-extras { grid-area: extras; }
+
+  /* No probe or timer on this step: give the instructions the full width */
+  .cook-layout:has(> .cook-live:empty) {
+    grid-template-columns: minmax(0, 46rem);
+    grid-template-areas: 'instructions' 'extras';
+    justify-content: center;
+  }
+}
+
 /* Focus styles for accessibility */
 button:focus-visible,
 input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+summary:focus-visible,
 a:focus-visible {
   outline: 2px solid #2563eb;
   outline-offset: 2px;

@@ -1,7 +1,7 @@
 #!/bin/bash
 
 echo "======================================"
-echo "   Recipe Runner - Development Server"
+echo "   Recipe Runner"
 echo "======================================"
 echo ""
 
@@ -73,36 +73,34 @@ echo ""
 echo -e "       ${GREEN}Dependencies ready.${NC}"
 echo ""
 
-# Start the development server
+# Start Recipe Runner for this computer and every phone and tablet at home.
+# It also listens for ChefIQ probes over this computer's Bluetooth.
 echo "======================================"
-echo "   Starting Development Server..."
+echo "   Starting Recipe Runner..."
 echo "======================================"
 echo ""
-echo -e "   URL: ${GREEN}http://localhost:5173${NC}"
-echo "   Press Ctrl+C to stop the server"
-echo ""
-echo "======================================"
+echo "   Keep this window open while you cook. Press Ctrl+C to stop."
 echo ""
 
-npm run dev
+npm start
 EXIT_CODE=$?
 
 # Handle server exit
 if [ $EXIT_CODE -ne 0 ]; then
     echo ""
     echo "======================================"
-    echo -e "   ${RED}SERVER STOPPED WITH ERROR${NC}"
+    echo -e "   ${RED}RECIPE RUNNER STOPPED WITH AN ERROR${NC}"
     echo "======================================"
     echo ""
     echo "Error code: $EXIT_CODE"
     echo ""
     echo "Possible causes:"
-    echo "  - Port 5173 is already in use"
+    echo "  - Recipe Runner is already running in another window"
     echo "  - Missing or corrupted dependencies"
-    echo "  - Syntax error in source files"
+    echo "  - Another program is using port 5173"
     echo ""
     echo "Try these solutions:"
-    echo "  1. Close other dev servers using port 5173"
+    echo "  1. Close other Recipe Runner windows"
     echo "  2. Delete node_modules and run this script again"
     echo "  3. Check the error messages above for details"
     echo ""

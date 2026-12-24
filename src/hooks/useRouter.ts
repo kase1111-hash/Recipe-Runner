@@ -2,7 +2,7 @@
 // Syncs AppState view to browser URL for back-button and deep-linking support
 
 import { useCallback, useEffect, useRef } from 'react';
-import { getCookbook, getRecipesByCookbook } from '../db';
+import { getCookbook, getCookingSession, getRecipesByCookbook } from '../db';
 import type { Cookbook, Recipe } from '../types';
 
 // ============================================
@@ -39,7 +39,8 @@ type RouterAction =
   | { type: 'SELECT_RECIPE'; recipe: Recipe }
   | { type: 'BACK_TO_LIBRARY' }
   | { type: 'BACK_TO_COOKBOOK' }
-  | { type: 'OPEN_SHARED'; payload: string };
+  | { type: 'OPEN_SHARED'; payload: string }
+  | { type: 'RESUME_COOKING'; recipe: Recipe; cookbook: Cookbook; stepIndex: number; checkedIngredients: string[] };
 
 // ============================================
 // Path Building
@@ -158,6 +159,9 @@ function parseRoute(pathname: string): ParsedRoute {
 // would record the same cook twice.
 const REENTERABLE_FLOW_VIEWS: AppView[] = ['groceries', 'miseenplace', 'cooking'];
 
+// Longer ago than the slowest brisket: that cook is over
+const RESUMABLE_MS = 24 * 60 * 60 * 1000;
+
 function canReenterFlowView(from: AppView, to: AppView): boolean {
   if (to === 'groceries') return from === 'detail' || REENTERABLE_FLOW_VIEWS.includes(from);
   if (to === 'miseenplace' || to === 'cooking') return REENTERABLE_FLOW_VIEWS.includes(from);
@@ -226,7 +230,24 @@ async function resolveRoute(
     const recipes = await getRecipesByCookbook(cookbook.id);
     const recipe = recipes.find((r: Recipe) => r.id === route.recipeId);
     if (recipe) {
-      // Cooking-flow phases are session state that can't be restored cold
+      // Phones reload pages they had in the background, often mid-cook with a
+      // probe in the oven. Go straight back to the step.
+      if (!current && route.view === 'cooking') {
+        const session = await getCookingSession(recipe.id);
+        if (session && Date.now() - Date.parse(session.startedAt) < RESUMABLE_MS) {
+          return {
+            path: `${cookbookPath}/${recipe.id}/cooking`,
+            actions: [{
+              type: 'RESUME_COOKING',
+              recipe,
+              cookbook,
+              stepIndex: session.currentStepIndex,
+              checkedIngredients: session.checkedIngredients,
+            }],
+          };
+        }
+      }
+      // Other cooking-flow phases are session state that can't be restored cold
       // (the grocery gate would be skipped), so they land on the detail
       return {
         path: `${cookbookPath}/${recipe.id}`,

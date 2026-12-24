@@ -56,6 +56,7 @@ function renderImport() {
 }
 
 function startTextParse() {
+  fireEvent.click(screen.getByRole('button', { name: /Paste Text/ }));
   fireEvent.change(screen.getByPlaceholderText(/Paste your recipe here/), { target: { value: RECIPE_TEXT } });
   fireEvent.click(screen.getByRole('button', { name: 'Parse Recipe' }));
 }
@@ -65,9 +66,9 @@ describe('RecipeImport', () => {
     parseRecipeFromTextMock.mockReset();
   });
 
-  it('opens on the Paste Text tab', () => {
+  it('opens on the From URL tab, which needs no AI for most sites', () => {
     renderImport();
-    expect(screen.getByPlaceholderText(/Paste your recipe here/)).toBeInTheDocument();
+    expect(screen.getByPlaceholderText(/https:/)).toBeInTheDocument();
   });
 
   it('opens the editor with a blank recipe for manual entry', () => {

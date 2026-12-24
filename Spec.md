@@ -296,7 +296,7 @@ Chef Ollama is a context-aware AI assistant embedded in the cooking interface. I
 │  │ the amount — so about 2 tsp    │    │
 │  │ instead of 2 tbsp fresh.       │    │
 │  │                                │    │
-│  │ [Update Recipe] [Just This Time]│    │
+│  │ [Just This Time] [Add to Notes]│    │
 │  └─────────────────────────────────┘    │
 │                                         │
 │  ┌─────────────────────────────────┐    │
@@ -362,8 +362,8 @@ Every Chef Ollama request includes:
 When Chef Ollama suggests a change, user can:
 
 1. **Just this time** — Apply temporarily, don't save
-2. **Update recipe** — Permanently modify the recipe
-3. **Save as variant** — Create new recipe version
+2. **Add to recipe notes** — Keep the advice in the recipe's notes, shown on its page. Ingredients and steps are not rewritten: a misread amount would spoil the recipe unnoticed.
+3. **Save as new version** — Copy the recipe into the same cookbook, with the advice in its notes
 
 ```
 ┌─────────────────────────────────────────┐
@@ -555,6 +555,24 @@ Each step contains a `visual_prompt` field:
 
 ---
 
+### 8. ChefIQ Probes
+
+Up to four ChefIQ wireless probes, read over Bluetooth by the kitchen server (`server/`) on the user's computer. The probes broadcast their readings openly. The Smart Hub and the ChefIQ cloud have no public interface and are not used.
+
+#### 8.1 Plan
+
+`probePlanner.ts` finds the foods, targets and steps in a recipe and hands out the probes by priority: each main food first, then second spots, and extra pieces. An unused probe is preferred, and a probe still in unfinished food is never given another job. The probes stop at 212°F (100°C), so frying oil and sugar work only get a note. Targets come from the recipe, or from a food table when the recipe names none. The plan warns when a target is below the USDA minimum for the food. The user can change every assignment per recipe.
+
+#### 8.2 Watching
+
+`probeAnalysis.ts` turns the readings into a phase (waiting, working, close, ready, over, resting), a time estimate, and warnings: lost contact, low battery, probe not in the food, oven too hot or cool, stall, fell short while resting. Reaching a target takes two readings in a row. If the food then drops well below it while still in the heat (a moved probe, the next batch), the watch starts over and the alarm can ring again.
+
+#### 8.3 Alarms
+
+`CookWatchContext.tsx` sits above the screens, so alarms ring wherever the user is in the app. Each alarm rings until stopped. Progress is kept in local storage and survives a reload on any screen. `CookingBar.tsx` does the same for step timers, and shows the way back to the cooking screen. Starting another recipe asks first while something is still cooking.
+
+---
+
 ## User Interface Specifications
 
 ### Navigation Flow
@@ -592,10 +610,10 @@ Each step contains a `visual_prompt` field:
 
 | Breakpoint | Target | Layout |
 |------------|--------|--------|
-| < 480px | Phone portrait | Single column, large touch targets |
-| 480-768px | Phone landscape / small tablet | Single column, compact timer |
-| 768-1024px | Tablet | Two column (step + timer side-by-side) |
-| > 1024px | Desktop | Three column (nav + step + chat) |
+| < 900px | Phone, tablet portrait | Single column: instruction, probes, timers, tips |
+| ≥ 900px | Tablet landscape, PC | Two columns: instruction and tips beside probes and timers |
+
+Any touch screen gets controls of at least 44px and 16px input text, whatever its width.
 
 ---
 

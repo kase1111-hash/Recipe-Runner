@@ -86,7 +86,7 @@ export function RecipeScaler({ recipe, appliedYield, onApply, onCancel }: Recipe
         style={{
           maxWidth: '600px',
           width: '100%',
-          maxHeight: '90vh',
+          maxHeight: '90dvh',
           overflow: 'auto',
         }}
       >

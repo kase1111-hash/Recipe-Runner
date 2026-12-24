@@ -5,6 +5,8 @@ import { useState } from 'react';
 import { Button, Card, DifficultyBadge, ShareButton } from '../common';
 import { exportRecipe, downloadAsFile, copyToClipboard } from '../../services/export';
 import { addRecipeToShoppingList } from '../../services/shoppingList';
+import { useProbes } from '../../contexts';
+import { ProbePlanCard, probeResultText } from '../probes';
 import type { Recipe } from '../../types';
 import { CourseTypeLabels } from '../../types';
 
@@ -23,6 +25,7 @@ interface Feedback {
 }
 
 export function RecipeDetail({ recipe, onStartCooking, onBack }: RecipeDetailProps) {
+  const { unit } = useProbes();
   const [activeTab, setActiveTab] = useState<Tab>('overview');
   const [showExport, setShowExport] = useState(false);
   const [exportMessage, setExportMessage] = useState<Feedback | null>(null);
@@ -77,14 +80,14 @@ export function RecipeDetail({ recipe, onStartCooking, onBack }: RecipeDetailPro
   };
 
   return (
-    <div style={{ padding: '2rem', maxWidth: '900px', margin: '0 auto' }}>
-      <header style={{ marginBottom: '2rem' }}>
+    <div style={{ padding: 'var(--page-pad)', maxWidth: '900px', margin: '0 auto' }}>
+      <header style={{ marginBottom: '1.5rem' }}>
         <Button variant="ghost" onClick={onBack} style={{ marginBottom: '1rem' }}>
           ← Back
         </Button>
 
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-          <div>
+        <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'flex-start', gap: '1.25rem' }}>
+          <div style={{ flex: '1 1 18rem', minWidth: 0 }}>
             <h1
               style={{
                 fontSize: '2rem',
@@ -161,9 +164,9 @@ export function RecipeDetail({ recipe, onStartCooking, onBack }: RecipeDetailPro
             </div>
           </div>
 
-          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '0.75rem' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '0.75rem' }}>
             <DifficultyBadge score={recipe.difficulty} />
-            <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+            <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
               <Button variant="secondary" onClick={handleAddToShoppingList} title="Add all ingredients to your shopping list">
                 🛒 Add to Shopping List
               </Button>
@@ -220,10 +223,13 @@ export function RecipeDetail({ recipe, onStartCooking, onBack }: RecipeDetailPro
         </Card>
       )}
 
+      <ProbePlanCard recipe={recipe} />
+
       {/* Tabs */}
       <div
         style={{
           display: 'flex',
+          flexWrap: 'wrap',
           gap: '0.25rem',
           marginBottom: '1rem',
           borderBottom: '1px solid var(--border-primary)',
@@ -234,7 +240,7 @@ export function RecipeDetail({ recipe, onStartCooking, onBack }: RecipeDetailPro
             key={tab}
             onClick={() => setActiveTab(tab)}
             style={{
-              padding: '0.75rem 1rem',
+              padding: '0.75rem',
               fontSize: '0.875rem',
               fontWeight: 500,
               color: activeTab === tab ? 'var(--accent-primary)' : 'var(--text-tertiary)',
@@ -385,6 +391,15 @@ export function RecipeDetail({ recipe, onStartCooking, onBack }: RecipeDetailPro
             </Card>
           )}
 
+          {recipe.notes?.trim() && (
+            <Card style={{ marginBottom: '1rem', padding: '1rem' }}>
+              <h3 style={{ fontSize: '0.875rem', fontWeight: 600, color: 'var(--text-secondary)', margin: '0 0 0.75rem' }}>
+                📝 Notes
+              </h3>
+              <p style={{ fontSize: '0.9375rem', color: 'var(--text-secondary)', whiteSpace: 'pre-wrap' }}>{recipe.notes}</p>
+            </Card>
+          )}
+
           {/* Steps Preview */}
           <Card style={{ padding: '1rem' }}>
             <h3 style={{ fontSize: '0.875rem', fontWeight: 600, color: 'var(--text-secondary)', margin: '0 0 0.75rem' }}>
@@ -506,6 +521,14 @@ export function RecipeDetail({ recipe, onStartCooking, onBack }: RecipeDetailPro
                       </div>
                     )}
                   </div>
+
+                  {entry.probe_results && entry.probe_results.length > 0 && (
+                    <ul style={{ margin: '0.75rem 0 0', padding: 0, listStyle: 'none', fontSize: '0.875rem', color: 'var(--text-secondary)' }}>
+                      {entry.probe_results.map((result, i) => (
+                        <li key={i}>🌡️ {probeResultText(result, unit)}</li>
+                      ))}
+                    </ul>
+                  )}
 
                   {entry.adjustments.length > 0 && (
                     <div style={{ marginTop: '0.75rem' }}>

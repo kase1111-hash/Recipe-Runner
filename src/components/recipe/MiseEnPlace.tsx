@@ -5,6 +5,7 @@ import { useState, useMemo } from 'react';
 import { Button, Card } from '../common';
 import { findSubstitutions, type SubstitutionResult } from '../../services/substitutions';
 import { categorizeIngredient, type IngredientCategory } from '../../services/ingredientCategories';
+import { ProbePrep } from '../probes';
 import type { Recipe, Ingredient } from '../../types';
 
 interface MiseEnPlaceProps {
@@ -119,8 +120,8 @@ export function MiseEnPlace({ recipe, onComplete, onBack }: MiseEnPlaceProps) {
   const allReady = prepItems.every(isReady);
 
   return (
-    <div style={{ padding: '2rem', maxWidth: '800px', margin: '0 auto' }}>
-      <header style={{ marginBottom: '2rem' }}>
+    <div style={{ padding: 'var(--page-pad)', maxWidth: '800px', margin: '0 auto' }}>
+      <header style={{ marginBottom: '1.5rem' }}>
         <Button variant="ghost" onClick={onBack} style={{ marginBottom: '1rem' }}>
           ← Back
         </Button>
@@ -178,12 +179,14 @@ export function MiseEnPlace({ recipe, onComplete, onBack }: MiseEnPlaceProps) {
         <h2 style={{ fontSize: '1.25rem', fontWeight: 600, color: 'var(--text-primary)', margin: '0 0 0.5rem' }}>
           {recipe.name}
         </h2>
-        <div style={{ display: 'flex', gap: '1rem', fontSize: '0.875rem', color: 'var(--text-tertiary)' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.25rem 1rem', fontSize: '0.875rem', color: 'var(--text-tertiary)' }}>
           <span>🍽 {recipe.yield}</span>
           <span>⏱ {recipe.total_time}</span>
           <span>📋 {recipe.ingredients.length} ingredients</span>
         </div>
       </Card>
+
+      <ProbePrep recipe={recipe} />
 
       {/* Equipment Check */}
       {recipe.equipment.length > 0 && (
@@ -249,17 +252,19 @@ export function MiseEnPlace({ recipe, onComplete, onBack }: MiseEnPlaceProps) {
                 <div
                   key={item.id}
                   style={{
+                    position: 'relative', // The substitutes list lines up with the whole row
                     display: 'flex',
+                    flexWrap: 'wrap',
                     alignItems: 'center',
-                    justifyContent: 'space-between',
+                    gap: '0.25rem 0.5rem',
                     padding: '0.75rem',
                     background: isReady(item) ? 'var(--success-bg)' : 'var(--bg-secondary)',
                     borderRadius: '0.5rem',
                     border: `1px solid ${isReady(item) ? 'var(--success-border)' : 'var(--border-primary)'}`,
                   }}
                 >
-                  <div style={{ flex: 1 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                  <div style={{ flex: '1 1 9rem', minWidth: 0 }}>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', gap: '0 0.5rem' }}>
                       <span style={{ fontWeight: 600, color: 'var(--text-secondary)' }}>
                         {item.amount} {item.unit}
                       </span>
@@ -285,20 +290,23 @@ export function MiseEnPlace({ recipe, onComplete, onBack }: MiseEnPlaceProps) {
                     )}
                   </div>
 
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginLeft: 'auto' }}>
                     {/* Substitution button */}
-                    <div style={{ position: 'relative' }}>
+                    <div>
                       <Button
                         variant="ghost"
                         size="sm"
                         onClick={() => setShowSubstitutions(showSubstitutions === item.id ? null : item.id)}
                         style={{ fontSize: '0.75rem' }}
+                        aria-label={`Substitutes for ${item.item}`}
+                        aria-expanded={showSubstitutions === item.id}
                       >
                         🔄
                       </Button>
                       {showSubstitutions === item.id && (
                         <SubstitutionDropdown
                           ingredient={item.item}
+                          fromRecipe={item.substitutes ?? []}
                           onSelect={(sub) => setSubstitution(item.id, sub)}
                           onClose={() => setShowSubstitutions(null)}
                         />
@@ -381,13 +389,15 @@ export function MiseEnPlace({ recipe, onComplete, onBack }: MiseEnPlaceProps) {
 // Substitution Dropdown Component
 interface SubstitutionDropdownProps {
   ingredient: string;
+  /** Alternatives the recipe itself names */
+  fromRecipe: string[];
   onSelect: (sub: string) => void;
   onClose: () => void;
 }
 
-function SubstitutionDropdown({ ingredient, onSelect, onClose }: SubstitutionDropdownProps) {
+function SubstitutionDropdown({ ingredient, fromRecipe, onSelect, onClose }: SubstitutionDropdownProps) {
   // Create a minimal Ingredient object for the lookup
-  const substitution: SubstitutionResult | null = findSubstitutions({
+  const known: SubstitutionResult | null = findSubstitutions({
     item: ingredient,
     amount: '',
     unit: '',
@@ -395,6 +405,10 @@ function SubstitutionDropdown({ ingredient, onSelect, onClose }: SubstitutionDro
     optional: false,
     substitutes: [],
   });
+  const substitutes = [
+    ...fromRecipe.map((substitute) => ({ substitute, detail: 'Suggested by the recipe', dietaryTags: [] as string[] })),
+    ...(known?.substitutes ?? []).map((sub) => ({ ...sub, detail: `${sub.ratio} • ${sub.notes}` })),
+  ];
 
   return (
     <div
@@ -403,7 +417,7 @@ function SubstitutionDropdown({ ingredient, onSelect, onClose }: SubstitutionDro
         top: '100%',
         right: 0,
         zIndex: 100,
-        minWidth: '250px',
+        width: 'min(320px, 100%)',
         background: 'var(--card-bg)',
         borderRadius: '0.5rem',
         boxShadow: 'var(--card-shadow-lg)',
@@ -426,6 +440,7 @@ function SubstitutionDropdown({ ingredient, onSelect, onClose }: SubstitutionDro
         </span>
         <button
           onClick={onClose}
+          aria-label="Close substitutes"
           style={{
             background: 'none',
             border: 'none',
@@ -437,9 +452,9 @@ function SubstitutionDropdown({ ingredient, onSelect, onClose }: SubstitutionDro
         </button>
       </div>
 
-      {substitution ? (
+      {substitutes.length > 0 ? (
         <div style={{ maxHeight: '200px', overflow: 'auto' }}>
-          {substitution.substitutes.map((sub, idx: number) => (
+          {substitutes.map((sub, idx) => (
             <button
               key={idx}
               onClick={() => onSelect(sub.substitute)}
@@ -460,7 +475,7 @@ function SubstitutionDropdown({ ingredient, onSelect, onClose }: SubstitutionDro
                 {sub.substitute}
               </div>
               <div style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)' }}>
-                {sub.ratio} • {sub.notes}
+                {sub.detail}
               </div>
               {sub.dietaryTags && sub.dietaryTags.length > 0 && (
                 <div style={{ display: 'flex', gap: '0.25rem', marginTop: '0.25rem' }}>

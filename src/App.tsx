@@ -1,19 +1,22 @@
 import { useReducer, useEffect, useCallback, useState } from 'react';
-import { ThemeProvider, KeyboardShortcutsProvider, useShortcut, useTheme } from './contexts';
+import { ThemeProvider, KeyboardShortcutsProvider, useCookWatch, useCookWatchActions, useShortcut, useTheme } from './contexts';
 import { ShoppingListView } from './components/shopping/ShoppingListView';
 import { CookbookLibrary } from './components/cookbook/CookbookLibrary';
 import { BookshelfView } from './components/cookbook/BookshelfView';
 import { RecipeList, RecipeScaler, MiseEnPlace, CookCompletion, RecipeDetail } from './components/recipe';
 import { GroceryChecklist } from './components/recipe/GroceryChecklist';
+import { CookingBar } from './components/step/CookingBar';
 import { StepExecutor } from './components/step/StepExecutor';
 import { ChefOllamaChat } from './components/chef-ollama/ChefOllamaChat';
 import { ErrorBoundary } from './components/common';
+import { ProbeAlarmDialog } from './components/probes';
 import { RecipeImport } from './components/import/RecipeImport';
 import { RecipeEditor } from './components/import/RecipeEditor';
 import { SharedRecipeImport } from './components/share/SharedRecipeImport';
 import { useRouter } from './hooks/useRouter';
 import { initializeDatabase, getRecipe, getCookbook, getActiveCookingSession, deleteCookingSession } from './db';
 import { seedSampleData } from './data/sampleCookbook';
+import { clearTimers, hasActiveTimers } from './services/storage';
 import type { Cookbook, Recipe, Ingredient, CookingSession } from './types';
 import type { ParsedRecipe } from './services/recipeParser';
 import type { ScaledRecipe } from './services/recipeScaling';
@@ -78,6 +81,7 @@ type AppAction =
   | { type: 'BACK_TO_LIBRARY' }
   | { type: 'BACK_TO_COOKBOOK' }
   | { type: 'UPDATE_RECIPE'; recipe: Recipe }
+  | { type: 'SET_NOTES'; notes: string }
   | { type: 'SET_RESUME_SESSION'; session: CookingSession | null }
   | { type: 'SET_COOKING_STEP'; stepIndex: number }
   | { type: 'OPEN_SHARED'; payload: string }
@@ -121,7 +125,7 @@ function appReducer(state: AppState, action: AppAction): AppState {
         // resumeStepIndex tracks the step being cooked, so leaving and
         // re-entering the step executor (Exit, browser Back/Forward) resumes
         // where the cook left off. A finished cook starts the next from 1.
-        ...(action.view === 'complete' ? { resumeStepIndex: 0 } : {}),
+        ...(action.view === 'complete' ? { resumeStepIndex: 0, resumeSession: null } : {}),
       };
 
     case 'SELECT_COOKBOOK':
@@ -215,6 +219,13 @@ function appReducer(state: AppState, action: AppAction): AppState {
 
     case 'UPDATE_RECIPE':
       return { ...state, selectedRecipe: action.recipe, baseRecipe: null };
+
+    case 'SET_NOTES':
+      return {
+        ...state,
+        selectedRecipe: state.selectedRecipe && { ...state.selectedRecipe, notes: action.notes },
+        baseRecipe: state.baseRecipe && { ...state.baseRecipe, notes: action.notes },
+      };
 
     case 'SET_RESUME_SESSION':
       return { ...state, resumeSession: action.session };
@@ -312,6 +323,12 @@ function App() {
     };
   }, []);
 
+  // Every screen starts at its top. (Otherwise a long recipe page left the
+  // next screen scrolled halfway down.)
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }, [state.view, state.selectedRecipe?.id, state.selectedCookbook?.id]);
+
   // ============================================
   // Event Handlers
   // ============================================
@@ -324,9 +341,40 @@ function App() {
     dispatch({ type: 'SELECT_RECIPE', recipe });
   }, []);
 
+  const { cooking, watched } = useCookWatch();
+  const { resetCook, finishCook } = useCookWatchActions();
+
+  /** Ends the current cook, alarms and timers included. Asks first if something is still going. */
+  const stopCurrentCook = useCallback((question: string): boolean => {
+    if (cooking) {
+      const { id, name, steps } = cooking.recipe;
+      const inFood = watched.some(({ status }) => status.isIn && status.connected && status.reachedAt === null);
+      const busy = inFood || hasActiveTimers(id, steps.length);
+      if (busy && !window.confirm(`${name} is still cooking. This stops its probe alarms and timers. ${question}`)) return false;
+      clearTimers(id, steps.length);
+    }
+    resetCook();
+    return true;
+  }, [cooking, watched, resetCook]);
+
   const handleStartCooking = useCallback(() => {
+    // Nothing from an earlier, abandoned cook may ring during this one
+    if (!stopCurrentCook('Start anyway?')) return;
+    if (state.selectedRecipe) clearTimers(state.selectedRecipe.id, state.selectedRecipe.steps.length);
     dispatch({ type: 'START_COOKING' });
-  }, []);
+  }, [stopCurrentCook, state.selectedRecipe]);
+
+  const handleStopCooking = useCallback(async (recipe: Recipe) => {
+    if (!stopCurrentCook('Stop cooking?')) return;
+    dispatch({ type: 'SET_RESUME_SESSION', session: null });
+    await deleteCookingSession(recipe.id).catch(() => {});
+  }, [stopCurrentCook]);
+
+  const { checkedIngredients } = state;
+  const handleReturnToCooking = useCallback(async (recipe: Recipe, stepIndex: number) => {
+    const cookbook = await getCookbook(recipe.cookbook_id).catch(() => undefined);
+    if (cookbook) dispatch({ type: 'RESUME_COOKING', recipe, cookbook, stepIndex, checkedIngredients });
+  }, [checkedIngredients]);
 
   const handleStartImport = useCallback(() => {
     dispatch({ type: 'NAVIGATE', view: 'import' });
@@ -366,8 +414,10 @@ function App() {
   }, []);
 
   const handleCookingComplete = useCallback(() => {
+    finishCook();
+    if (state.selectedRecipe) clearTimers(state.selectedRecipe.id, state.selectedRecipe.steps.length);
     dispatch({ type: 'NAVIGATE', view: 'complete' });
-  }, []);
+  }, [finishCook, state.selectedRecipe]);
 
   const handleCompletionFinished = useCallback(() => {
     dispatch({ type: 'BACK_TO_LIBRARY' });
@@ -384,8 +434,8 @@ function App() {
         // Stale history is better than blocking the next cook
       }
     }
-    dispatch({ type: 'START_COOKING' });
-  }, [state.selectedRecipe]);
+    handleStartCooking();
+  }, [state.selectedRecipe, handleStartCooking]);
 
   const handleOpenChefForIngredient = useCallback((ingredient: Ingredient) => {
     dispatch({
@@ -543,7 +593,7 @@ function App() {
       <ThemeProvider>
         <div
           style={{
-            minHeight: '100vh',
+            minHeight: '100dvh',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
@@ -567,14 +617,14 @@ function App() {
     <ThemeProvider>
       <KeyboardShortcutsProvider>
         <AppShortcuts onHome={handleHomeShortcut} onEscape={handleEscape} />
-        <div style={{ minHeight: '100vh', background: 'var(--bg-secondary)', color: 'var(--text-primary)' }}>
+        <div style={{ minHeight: '100dvh', background: 'var(--bg-secondary)', color: 'var(--text-primary)' }}>
           {/* Offline Indicator */}
           {isOffline && (
             <div
               style={{
                 background: 'var(--warning-bg)',
                 borderBottom: '1px solid var(--warning-border)',
-                padding: '0.5rem 2rem',
+                padding: '0.5rem var(--page-pad)',
                 textAlign: 'center',
                 fontSize: '0.875rem',
                 color: 'var(--warning-text)',
@@ -584,19 +634,22 @@ function App() {
             </div>
           )}
 
+          {state.view !== 'cooking' && state.view !== 'complete' && (
+            <CookingBar onReturn={handleReturnToCooking} onEnd={handleStopCooking} />
+          )}
+
           {/* Resume Interrupted Cook Banner */}
-          {state.resumeSession && state.view === 'library' && (
+          {state.resumeSession && !cooking && state.view === 'library' && (
             <div
               style={{
                 background: 'var(--accent-light)',
                 border: '1px solid var(--accent-primary)',
                 borderRadius: '0.75rem',
                 padding: '1rem 1.5rem',
-                margin: '1rem 2rem 0',
-                maxWidth: '1200px',
-                marginLeft: 'auto',
-                marginRight: 'auto',
+                margin: '1rem auto 0',
+                width: 'min(1200px, 100% - 2 * var(--page-pad))',
                 display: 'flex',
+                flexWrap: 'wrap',
                 alignItems: 'center',
                 justifyContent: 'space-between',
                 gap: '1rem',
@@ -769,6 +822,8 @@ function App() {
             </ErrorBoundary>
           )}
 
+          <ProbeAlarmDialog />
+
           {/* Recipe Scaler Modal */}
           {state.showScaler && state.selectedRecipe && (
             <ErrorBoundary resetLabel="Close Scaler" onReset={handleCancelScaling}>
@@ -789,6 +844,7 @@ function App() {
                 currentStepIndex={state.chefStepIndex}
                 checkedIngredients={state.checkedIngredients}
                 initialMessage={state.chefInitialMessage}
+                onNotesChange={(notes) => dispatch({ type: 'SET_NOTES', notes })}
                 onClose={handleCloseChef}
               />
             </ErrorBoundary>

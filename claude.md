@@ -7,6 +7,7 @@ A sequential process executor that treats recipes as "programs for humans." The 
 - **Frontend**: React 19 + TypeScript 5.9 (strict mode)
 - **Build**: Vite 7.2
 - **Database**: IndexedDB via Dexie.js (local persistence)
+- **Kitchen server**: plain Node (`server/`), serves the app on the home network and streams ChefIQ probe readings
 - **Testing**: Vitest + React Testing Library
 - **Optional AI**: Ollama (local LLM), Stable Diffusion (visual generation)
 
@@ -14,7 +15,10 @@ A sequential process executor that treats recipes as "programs for humans." The 
 
 ```bash
 npm install          # Install dependencies
-npm run dev          # Dev server at http://localhost:5173
+npm start            # Build, then serve the app to the whole home network, with Bluetooth probes
+npm run demo         # The same with simulated probes (npm run demo -- --demo=4 for four)
+npm run probes       # List the ChefIQ probes this computer can hear
+npm run dev          # Dev server at http://localhost:5173 (same API; RECIPE_RUNNER_PROBES=demo|off)
 npm run build        # TypeScript compile + production build
 npm run lint         # ESLint check
 npm run test         # Vitest watch mode
@@ -36,10 +40,15 @@ src/
 │   ├── search/                # Global recipe search (GlobalSearch)
 │   ├── shopping/              # Multi-recipe shopping list (ShoppingListView)
 │   ├── share/                 # Opening /shared#… recipe links (SharedRecipeImport)
+│   ├── probes/                # ChefIQ probes: plan, prep, live panel, alarm, settings
 │   ├── chef-ollama/           # AI assistant
 │   └── settings/              # User preferences
 ├── services/                  # Business logic
+│   ├── probePlanner.ts        # Which probe goes where, for up to 4 (foods in probeFoods.ts)
+│   ├── probeAnalysis.ts       # Phase, time left and warnings from live readings
 │   ├── recipeParser.ts        # AI recipe extraction
+│   ├── recipeSchema.ts        # Reads schema.org recipes from web pages, no AI needed
+│   ├── ollama.ts              # Ollama address: direct on the PC, via the server elsewhere
 │   ├── chefOllama.ts          # Local LLM integration
 │   ├── recipeScaling.ts       # Serving adjustments
 │   ├── recipeSearch.ts        # Cross-cookbook search + ranking
@@ -51,8 +60,17 @@ src/
 │   └── utils/                 # parseAmount, sanitize
 ├── db/index.ts                # Dexie.js database + CRUD
 ├── hooks/useRouter.ts         # URL sync (deep links, back button)
-├── contexts/                  # ThemeContext, KeyboardShortcuts
+├── contexts/                  # ThemeContext, KeyboardShortcuts, ProbeContext (live feed), CookWatchContext (alarms)
 └── types/index.ts             # All TypeScript interfaces
+
+server/
+├── index.mjs                  # npm start: static files + API on the home network
+├── vitePlugin.mjs             # The same API inside the dev server
+├── kitchen.mjs                # API: /api/probes(/stream), /api/recipe-page, /api/ollama, /api/health
+├── chefiq.mjs                 # Decoder for the probes' Bluetooth broadcasts
+├── probeStore.mjs             # Readings, history and probe numbers
+├── bluetooth.mjs              # Runs bluetoothWorker.mjs in its own process and restarts it
+└── demoProbes.mjs             # Simulated probes
 ```
 
 ## Key Types
@@ -101,7 +119,10 @@ The app uses `useReducer` with these views:
 3. **Services**: Business logic separated from components
 4. **Database**: Dexie.js async CRUD with try/catch error handling
 5. **Security**: DOMPurify for HTML sanitization, no raw innerHTML
-6. **Testing**: Tests colocated with source (`.test.ts` / `.test.tsx`)
+6. **Screens**: Must work from 320px phones to PCs. Pad pages with `var(--page-pad)`, wrap rows, use `dvh`. Touch sizes come from `@media (pointer: coarse)` in `index.css`
+7. **Temperatures**: °C internally, shown through `services/temperature.ts` in the user's unit
+8. **Port**: Stay on 5173. Browsers store recipes per address
+9. **Testing**: Tests colocated with source (`.test.ts` / `.test.tsx`)
 
 ## Testing
 
@@ -133,6 +154,9 @@ Key test files:
 | Service | Purpose |
 |---------|---------|
 | `recipeParser` | Parse recipes from PDF/URL/text using AI |
+| `recipeSchema` | Read recipes from web pages without AI |
+| `probePlanner` | Assign up to 4 probes to a recipe's foods and steps |
+| `probeAnalysis` | Turn probe readings into phase, time left and warnings |
 | `chefOllama` | Local LLM for cooking questions |
 | `recipeScaling` | Adjust quantities for different servings |
 | `recipeSearch` | Search all recipes across cookbooks (name/ingredient/tag) |

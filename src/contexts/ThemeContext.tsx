@@ -88,6 +88,7 @@ const lightTheme = {
   // Progress/Charts
   '--progress-track': '#e5e7eb',
   '--progress-bar': '#2563eb',
+  '--chart-line': '#257de0',
 };
 
 const darkTheme = {
@@ -156,6 +157,7 @@ const darkTheme = {
   // Progress/Charts
   '--progress-track': '#374151',
   '--progress-bar': '#3b82f6',
+  '--chart-line': '#338ced',
 };
 
 // ============================================

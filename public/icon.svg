@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" fill="#2563eb"/>
+  <!-- Pan -->
+  <rect x="318" y="296" width="150" height="40" rx="20" fill="#1e293b" transform="rotate(35 318 316)"/>
+  <circle cx="230" cy="256" r="138" fill="#1e293b"/>
+  <circle cx="230" cy="256" r="112" fill="#334155"/>
+  <!-- Egg -->
+  <path d="M166 214c20-42 76-52 108-24 34 30 50 78 22 108-26 28-56 14-84 24-34 12-62-8-64-42-1-24 8-44 18-66z" fill="#f8fafc"/>
+  <circle cx="226" cy="248" r="36" fill="#fbbf24"/>
+</svg>

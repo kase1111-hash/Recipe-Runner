@@ -100,7 +100,7 @@ export function SharedRecipeImport({ payload, onSaved, onCancel }: SharedRecipeI
 
   if (state.status === 'loading') {
     return (
-      <div style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-tertiary)' }}>
+      <div style={{ padding: 'var(--page-pad)', textAlign: 'center', color: 'var(--text-tertiary)' }}>
         Opening shared recipe...
       </div>
     );
@@ -108,7 +108,7 @@ export function SharedRecipeImport({ payload, onSaved, onCancel }: SharedRecipeI
 
   if (state.status === 'invalid') {
     return (
-      <div style={{ padding: '2rem', maxWidth: '600px', margin: '0 auto' }}>
+      <div style={{ padding: 'var(--page-pad)', maxWidth: '600px', margin: '0 auto' }}>
         <Card style={{ textAlign: 'center' }}>
           <h1 style={{ fontSize: '1.5rem', fontWeight: 700, color: 'var(--text-primary)', margin: '0 0 0.75rem' }}>
             This share link can't be opened
@@ -142,7 +142,7 @@ export function SharedRecipeImport({ payload, onSaved, onCancel }: SharedRecipeI
   };
 
   return (
-    <div style={{ padding: '2rem', maxWidth: '800px', margin: '0 auto' }}>
+    <div style={{ padding: 'var(--page-pad)', maxWidth: '800px', margin: '0 auto' }}>
       <header style={{ marginBottom: '1.5rem' }}>
         <div
           style={{

@@ -1,8 +1,14 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { Button } from './Button';
-import { getPreferences } from '../../db';
+import {
+  createAlarmSound,
+  ensureNotificationPermission,
+  notificationsGranted,
+  showNotification,
+  type AlarmSound,
+} from '../../services/notifications';
+import { readStored, removeStored, writeStored } from '../../services/storage';
 import type { TimerState } from '../../types';
-import { Howl } from 'howler';
 
 interface TimerProps {
   id?: string;
@@ -12,50 +18,17 @@ interface TimerProps {
   onStateChange?: (state: TimerState) => void;
   compact?: boolean;
   autoStart?: boolean;
+  /** Remember a started timer under this key, so it survives a reload or leaving the screen */
+  storageKey?: string;
 }
 
-// Served from public/ (same origin, so allowed by the CSP's media-src and
-// connect-src 'self')
-const ALERT_SOUND_SRC = '/timer-alert.wav';
-
-// Ask at most once per page load, and only from a user gesture (starting a
-// timer) — Firefox and Safari ignore permission requests made on mount, and
-// Chrome auto-blocks sites that re-prompt after dismissals
-let notificationPermissionRequested = false;
-
-function ensureNotificationPermission(): Promise<boolean> {
-  if (!('Notification' in window)) return Promise.resolve(false);
-  if (Notification.permission === 'granted') return Promise.resolve(true);
-  if (Notification.permission === 'denied' || notificationPermissionRequested) {
-    return Promise.resolve(false);
-  }
-  notificationPermissionRequested = true;
-  try {
-    // Called synchronously from the click handler so it counts as a gesture
-    return Notification.requestPermission().then(
-      (permission) => permission === 'granted',
-      () => false
-    );
-  } catch {
-    return Promise.resolve(false);
-  }
-}
-
-function showNotification(title: string, body: string): void {
-  // iOS Safari (outside an installed PWA) has no Notification at all
-  if (!('Notification' in window) || Notification.permission !== 'granted') return;
-  try {
-    new Notification(title, {
-      body,
-      icon: '/favicon.ico',
-      badge: '/favicon.ico',
-      tag: 'recipe-runner-timer',
-      requireInteraction: true,
-    });
-  } catch {
-    // Android Chrome only allows notifications from a service worker — the
-    // sound/vibration and on-screen state still signal completion
-  }
+/** A started timer as kept in storage */
+export interface SavedTimer {
+  state: TimerState;
+  totalSeconds: number;
+  remainingSeconds: number;
+  endAt: number | null;
+  completedAt: number | null;
 }
 
 function secondsUntil(deadline: number): number {
@@ -69,38 +42,65 @@ export function Timer({
   onStateChange,
   compact = false,
   autoStart = false,
+  storageKey,
 }: TimerProps) {
-  const [totalSeconds, setTotalSeconds] = useState(defaultSeconds);
-  const [remainingSeconds, setRemainingSeconds] = useState(defaultSeconds);
-  const [state, setState] = useState<TimerState>(autoStart ? 'running' : 'idle');
-  const [overtimeSeconds, setOvertimeSeconds] = useState(0);
+  const [saved] = useState(() => (storageKey ? readStored<SavedTimer>(storageKey) : null));
+  const [totalSeconds, setTotalSeconds] = useState(saved?.totalSeconds ?? defaultSeconds);
+  const [remainingSeconds, setRemainingSeconds] = useState(() =>
+    saved?.endAt ? secondsUntil(saved.endAt) : saved?.remainingSeconds ?? defaultSeconds
+  );
+  const [state, setState] = useState<TimerState>(saved?.state ?? (autoStart ? 'running' : 'idle'));
+  const [overtimeSeconds, setOvertimeSeconds] = useState(() =>
+    saved?.completedAt ? Math.max(0, Math.floor((Date.now() - saved.completedAt) / 1000)) : 0
+  );
   // Permission is only requested from start(); this just reflects a grant
   // from earlier in the session
-  const [notificationsEnabled, setNotificationsEnabled] = useState(
-    () => 'Notification' in window && Notification.permission === 'granted'
-  );
+  const [notificationsEnabled, setNotificationsEnabled] = useState(notificationsGranted);
   // Wall-clock deadline (ms) of the running countdown. Remaining time is
   // always derived from it, so throttled ticks in a background tab can't make
   // the timer run slow — they only update the display less often.
-  const endAtRef = useRef<number | null>(null);
+  const endAtRef = useRef<number | null>(saved?.endAt ?? null);
   // When the countdown reached zero. Overtime is measured from here, and it
   // doubles as the guard that fires completion side effects once per run.
-  const completedAtRef = useRef<number | null>(null);
+  const completedAtRef = useRef<number | null>(saved?.completedAt ?? null);
+  // Track latest remaining time in a ref so the running effect can derive a
+  // deadline for autoStart without depending on remainingSeconds (which
+  // would tear down and recreate the interval every tick)
+  const latestRemainingRef = useRef(remainingSeconds);
+  useEffect(() => {
+    latestRemainingRef.current = remainingSeconds;
+  }, [remainingSeconds]);
+
   // Timer alert sound
-  const alertSound = useRef<Howl | null>(null);
+  const alertSound = useRef<AlarmSound | null>(null);
 
   useEffect(() => {
-    alertSound.current = new Howl({
-      src: [ALERT_SOUND_SRC],
-      volume: 0.7,
-      loop: true,
-    });
+    alertSound.current = createAlarmSound();
+    // Still ringing when the screen was left: carry on until it's stopped
+    if (saved?.state === 'complete') alertSound.current.start();
 
     return () => {
       alertSound.current?.unload();
       alertSound.current = null;
     };
-  }, []);
+  }, [saved]);
+
+  // The deadline rather than the seconds left, so there's nothing to write
+  // while it ticks and it's still right after an hour away
+  useEffect(() => {
+    if (!storageKey) return;
+    if (state === 'idle') {
+      removeStored(storageKey);
+      return;
+    }
+    writeStored<SavedTimer>(storageKey, {
+      state,
+      totalSeconds,
+      remainingSeconds: latestRemainingRef.current,
+      endAt: state === 'running' ? endAtRef.current ?? Date.now() + latestRemainingRef.current * 1000 : null,
+      completedAt: completedAtRef.current,
+    });
+  }, [storageKey, state, totalSeconds]);
 
   // Sync defaultSeconds prop to state when timer is idle
   useEffect(() => {
@@ -140,16 +140,7 @@ export function Timer({
     onStateChange?.('complete');
     onComplete?.();
 
-    // Honor the Timer Alerts preference. "Vibrate" falls back to sound on
-    // devices that can't vibrate (desktops), or the timer would end silently.
-    const alertType = getPreferences().timer_alert_type;
-    const canVibrate = typeof navigator.vibrate === 'function';
-    if (alertType !== 'vibrate' || !canVibrate) {
-      alertSound.current?.play();
-    }
-    if (alertType !== 'sound' && canVibrate) {
-      navigator.vibrate([200, 100, 200, 100, 200]);
-    }
+    alertSound.current?.start();
 
     // Show notification
     showNotification(
@@ -157,14 +148,6 @@ export function Timer({
       label ? `${label} is done` : 'Your timer has finished'
     );
   }, [onComplete, onStateChange, label]);
-
-  // Track latest remaining time in a ref so the running effect can derive a
-  // deadline for autoStart without depending on remainingSeconds (which
-  // would tear down and recreate the interval every tick)
-  const latestRemainingRef = useRef(remainingSeconds);
-  useEffect(() => {
-    latestRemainingRef.current = remainingSeconds;
-  }, [remainingSeconds]);
 
   // Running: recompute remaining time from the deadline on every tick
   useEffect(() => {

@@ -14,6 +14,9 @@ vi.mock('../db', () => ({
     },
     skill_level: 'intermediate',
   }),
+  getRecipe: vi.fn(),
+  updateRecipe: vi.fn(),
+  createRecipe: vi.fn(),
 }));
 
 // Mock the sanitize utility to pass through responses unchanged
@@ -21,9 +24,12 @@ vi.mock('./utils', () => ({
   sanitizeAiResponse: vi.fn((text: string) => text),
 }));
 
+import { createRecipe, getRecipe, updateRecipe } from '../db';
 import {
+  addAdviceToNotes,
   chatWithChef,
   executeQuickAction,
+  saveAsNewVersion,
   testOllamaConnection,
 } from './chefOllama';
 
@@ -308,5 +314,34 @@ describe('offline substitution fallback', () => {
 
     expect(result.response).toContain("don't have an offline substitution");
     expect(result.response).toContain('Ollama');
+  });
+});
+
+describe('keeping advice', () => {
+  const saved = { ...mockRecipe, notes: 'From grandma', favorite: true };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(getRecipe).mockResolvedValue(saved);
+  });
+
+  it('adds the advice after the notes already there', async () => {
+    const notes = await addAdviceToNotes('test-1', 'Use oat milk instead of milk, 1:1.');
+    expect(notes).toMatch(/^From grandma\n\nChef's advice \(.+\):\nUse oat milk instead of milk, 1:1\.$/);
+    expect(updateRecipe).toHaveBeenCalledWith('test-1', { notes });
+  });
+
+  it('saves a new version without the history, leaving the original alone', async () => {
+    expect(await saveAsNewVersion('test-1', 'Try a spicy version.')).toBe('Test Pasta (new version)');
+    const copy = vi.mocked(createRecipe).mock.calls[0][0];
+    expect(copy).toMatchObject({ cookbook_id: 'cb-1', steps: saved.steps, cook_history: [], favorite: false });
+    expect(copy.id).not.toBe('test-1');
+    expect(copy.notes).toContain('Try a spicy version.');
+    expect(updateRecipe).not.toHaveBeenCalled();
+  });
+
+  it('says when the recipe is gone', async () => {
+    vi.mocked(getRecipe).mockResolvedValue(undefined);
+    await expect(addAdviceToNotes('test-1', 'x')).rejects.toThrow();
   });
 });

@@ -8,6 +8,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- ChefIQ probes (up to four): a plan for each recipe, live temperatures and time left while cooking, alarms, and results in the cook history
+- Kitchen server (`npm start`, used by `run.bat` and `run.sh`): opens the app on any phone, tablet or PC at home, with a QR code
+- Layouts for phones, tablets and PCs, 44px touch targets, home screen icon, and a screen that stays on while cooking
+- Chef Ollama can add its advice to a recipe's notes or save it as a new version
+- A recipe's notes are shown on its page
+- Import from a recipe's web address, without AI for most sites
+- Chef Ollama works from phones and knows the live probe temperatures
+- A reload during a cook returns to the same step with its timers
+- Step timers and probe alarms ring on every screen, with a bar that leads back to the cooking screen
 - Recipe labels and cookbook organization features
 - Meal planning functionality
 - Inventory management system
@@ -19,6 +28,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Export and sharing functionality
 
 ### Fixed
+- Share links and QR codes made on the computer now open on other devices
+- Each step and screen starts at its top
+- Fractions in cooking times ("1 1/2 hours") are read correctly
+- The "vibrate" alert also sounds on computers and tablets, which have nothing to vibrate
 - Image generation now uses placeholder mode as default
 - TypeScript compilation errors causing blank page resolved
 

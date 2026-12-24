@@ -3,6 +3,9 @@
 
 import { v4 as uuid } from 'uuid';
 import { getPreferences } from '../db';
+import { ollamaUrl } from './ollama';
+import { recipeFromHtml } from './recipeSchema';
+import { fractionsToDecimals } from './utils';
 import type {
   Recipe,
   Ingredient,
@@ -153,94 +156,47 @@ function throwIfAborted(signal?: AbortSignal): void {
 // URL Fetching
 // ============================================
 
-// Direct page downloads almost never work in the browser: the app's Content
-// Security Policy only allows connections to localhost (for Ollama), and most
-// recipe sites don't allow cross-origin requests anyway. Say so plainly.
-const URL_FETCH_BLOCKED_MESSAGE =
-  "This app can't download recipe pages directly — your browser blocks it for most websites. " +
-  'Open the recipe in another tab, copy the ingredients and steps, and paste them into the Paste Text tab instead.';
-
-/** A URL fetch failure whose message is already written for the user */
-class RecipeUrlFetchError extends Error {}
+const COPY_INSTEAD = 'Open the recipe in another tab, copy the ingredients and steps, and paste them into the Paste Text tab instead.';
 
 /**
- * Fetch a recipe URL directly. Third-party CORS proxies have been removed
- * because they can intercept, modify, and log all proxied traffic (MITM risk).
- * If direct fetch fails due to CORS, the user should paste text manually.
+ * Download a recipe page through the kitchen server (server/recipePage.mjs).
+ * Browsers don't let one site read another, so the page can't do it itself,
+ * and third-party CORS proxies could read or alter everything sent through them.
  */
-async function fetchRecipeUrl(url: string, signal?: AbortSignal): Promise<Response> {
+async function fetchRecipePage(url: string, signal?: AbortSignal): Promise<string> {
   let response: Response;
+  let body: { html?: string; error?: string } | null;
   try {
-    response = await fetch(url, {
-      headers: {
-        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-      },
-      signal,
-    });
+    response = await fetch(`/api/recipe-page?url=${encodeURIComponent(url)}`, { signal });
+    // Static hosting answers unknown addresses with a page, not JSON
+    body = await response.json().catch(() => null);
   } catch (error) {
     if (signal?.aborted || isAbortError(error)) throw createAbortError();
-    throw new RecipeUrlFetchError(URL_FETCH_BLOCKED_MESSAGE);
+    body = null;
   }
-  if (!response.ok) {
-    throw new RecipeUrlFetchError(
-      `Couldn't download that page (HTTP ${response.status}). ` +
-      'Copy the recipe text from the page and paste it into the Paste Text tab instead.'
-    );
-  }
-  return response;
+  throwIfAborted(signal);
+  if (body?.html) return body.html;
+  throw new Error(
+    body?.error
+      ? `${body.error} ${COPY_INSTEAD}`
+      : `Importing from a web address needs Recipe Runner's own server, started with run.bat, run.sh or "npm start". ${COPY_INSTEAD}`
+  );
 }
 
-async function fetchRecipeFromUrl(url: string, signal?: AbortSignal): Promise<string> {
-  try {
-    const response = await fetchRecipeUrl(url, signal);
-    const html = await response.text();
+/** The readable part of a page, for the AI to work from */
+function pageText(html: string): string {
+  const doc = new DOMParser().parseFromString(html, 'text/html');
 
-    // Extract text content from HTML
-    const parser = new DOMParser();
-    const doc = parser.parseFromString(html, 'text/html');
+  // Remove scripts, styles, and navigation
+  doc.querySelectorAll('script, style, nav, header, footer, aside, .ad, .advertisement').forEach((el) => el.remove());
 
-    // Remove scripts, styles, and navigation
-    const elementsToRemove = doc.querySelectorAll('script, style, nav, header, footer, aside, .ad, .advertisement');
-    elementsToRemove.forEach(el => el.remove());
+  // Try to find recipe-specific content
+  const recipeSelectors = ['[itemtype*="Recipe"]', '.recipe', '.recipe-content', 'article', 'main', '.post-content'];
+  const content =
+    recipeSelectors.map((selector) => doc.querySelector(selector)?.textContent).find(Boolean) ?? doc.body?.textContent ?? '';
 
-    // Try to find recipe-specific content
-    const recipeSelectors = [
-      '[itemtype*="Recipe"]',
-      '.recipe',
-      '.recipe-content',
-      'article',
-      'main',
-      '.post-content',
-    ];
-
-    let content = '';
-    for (const selector of recipeSelectors) {
-      const element = doc.querySelector(selector);
-      if (element && element.textContent) {
-        content = element.textContent;
-        break;
-      }
-    }
-
-    // Fallback to body content
-    if (!content) {
-      content = doc.body?.textContent || '';
-    }
-
-    // Clean up whitespace
-    content = content.replace(/\s+/g, ' ').trim();
-
-    // Limit content length for API
-    if (content.length > 15000) {
-      content = content.substring(0, 15000);
-    }
-
-    return content;
-  } catch (error) {
-    if (error instanceof RecipeUrlFetchError) throw error;
-    if (signal?.aborted || isAbortError(error)) throw createAbortError();
-    throw new Error(`Failed to read the recipe page: ${error instanceof Error ? error.message : 'Unknown error'}`);
-  }
+  // Limit content length for the AI
+  return content.replace(/\s+/g, ' ').trim().substring(0, 15000);
 }
 
 // ============================================
@@ -287,7 +243,7 @@ async function callOllama(prompt: string, systemPrompt?: string, signal?: AbortS
     }
     messages.push({ role: 'user', content: prompt });
 
-    const response = await fetch(`${endpoint}/api/chat`, {
+    const response = await fetch(ollamaUrl(endpoint, 'chat'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -445,7 +401,16 @@ export async function parseRecipeFromUrl(
 ): Promise<ParsedRecipe> {
   onProgress?.({ stage: 'fetching', message: 'Fetching recipe from URL...', progress: 5 });
 
-  const content = await fetchRecipeFromUrl(url, signal);
+  const html = await fetchRecipePage(url, signal);
+
+  // Most recipe sites describe the recipe exactly; only the rest need the AI
+  const described = recipeFromHtml(html, url);
+  if (described) {
+    onProgress?.({ stage: 'complete', message: 'Recipe imported!', progress: 100 });
+    return { ...described, steps: described.steps.map((step) => ({ ...step, visual_prompt: generateDefaultVisualPrompt(step) })) };
+  }
+
+  const content = pageText(html);
 
   if (!content || content.length < 100) {
     throw new Error(
@@ -707,9 +672,10 @@ export function parseTimeToMinutes(time: unknown): number {
   if (typeof time === 'number') return toWholeMinutes(time);
   if (typeof time !== 'string') return 0;
 
-  const hourMatch = time.match(/(\d+(?:\.\d+)?)\s*h/i);
-  const minMatch = time.match(/(\d+(?:\.\d+)?)\s*m/i);
-  const secMatch = time.match(/(\d+(?:\.\d+)?)\s*s/i);
+  const text = fractionsToDecimals(time);
+  const hourMatch = text.match(/(\d+(?:\.\d+)?)\s*h/i);
+  const minMatch = text.match(/(\d+(?:\.\d+)?)\s*m/i);
+  const secMatch = text.match(/(\d+(?:\.\d+)?)\s*s/i);
 
   let minutes = 0;
   if (hourMatch) minutes += parseFloat(hourMatch[1]) * 60;
@@ -718,7 +684,7 @@ export function parseTimeToMinutes(time: unknown): number {
 
   // If no units, assume minutes
   if (!hourMatch && !minMatch && !secMatch) {
-    const num = parseFloat(time);
+    const num = parseFloat(text);
     if (!isNaN(num)) minutes = num;
   }
 

@@ -15,6 +15,7 @@ import type {
 } from '../types';
 import { CourseTypeLabels } from '../types';
 import { exportRecipe, type ExportFormat, type ExportOptions } from './export';
+import { homeAddress } from './homeAddress';
 import { sanitizePlainText, sanitizeUrl } from './utils/sanitize';
 
 // ============================================
@@ -109,7 +110,8 @@ export async function createShareLink(recipe: Recipe): Promise<string> {
     throw new Error('This recipe is missing required information and cannot be shared.');
   }
   const payload = await encodeSharedRecipe(data);
-  return `${window.location.origin}${SHARE_LINK_PATH}#${payload}`;
+  // Not window.location: a link to "localhost" opens nothing on another device
+  return `${await homeAddress()}${SHARE_LINK_PATH}#${payload}`;
 }
 
 /**
